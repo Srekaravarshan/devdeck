@@ -76,18 +76,21 @@ private struct ViewActionBar: View {
         let allUp = store.viewAllUp(view)
         let anyUp = store.viewAnyUp(view)
         let blocked = store.viewBlockedReason(view)
+        // Plain .help/.disabled: `.tooltip`'s overlay would add a blank segment to the group.
         ControlGroup {
             Button { store.startView(view) } label: { Label("Start all", systemImage: "play.fill") }
-                .tooltip(blocked ?? (allUp ? "Already running" : "Start all"), disabled: busy || allUp || !store.envReady)
+                .help(blocked ?? (allUp ? "Already running" : "Start all"))
+                .disabled(busy || allUp || !store.envReady)
             Button { store.stopView(view) } label: { Label("Stop all", systemImage: "stop.fill") }
-                .tooltip(anyUp ? "Stop all" : "Nothing running here", disabled: busy || !anyUp || !store.envReady)
+                .help(anyUp ? "Stop all" : "Nothing running here")
+                .disabled(busy || !anyUp || !store.envReady)
             Button {
                 for m in members where store.kind(m.id).isUp && m.command("restart") != nil && !store.isBusy(m.id) {
                     store.trigger(actionID: m.id, commandID: "restart")
                 }
             } label: { Label("Restart all", systemImage: "arrow.clockwise") }
-                .tooltip(anyUp ? "Restart what's running here" : "Nothing running here",
-                         disabled: busy || !anyUp || !store.envReady)
+                .help(anyUp ? "Restart what's running here" : "Nothing running here")
+                .disabled(busy || !anyUp || !store.envReady)
         }
         .labelStyle(.iconOnly)
         .controlSize(.small)
@@ -223,8 +226,10 @@ private struct ActionBar: View {
                             Label(command.title, systemImage: command.icon ?? "play")
                         }
                         .tint(command.role == "destructive" ? Theme.red : nil)
-                        .tooltip(block ?? (command.title + (command.shortcut.map { "  " + HotKeyCenter.display($0) } ?? "")),
-                                 disabled: block != nil)
+                        // Not `.tooltip(_:disabled:)`: its overlay becomes an extra (blank) segment
+                        // inside a ControlGroup. The status pill explains why a button is disabled.
+                        .help(block ?? (command.title + (command.shortcut.map { "  " + HotKeyCenter.display($0) } ?? "")))
+                        .disabled(block != nil)
                     }
                 }
                 .labelStyle(.iconOnly)

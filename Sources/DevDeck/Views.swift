@@ -226,6 +226,7 @@ private struct MenuActionRow: View {
 extension View {
     /// `.help` + `.disabled`, but the tooltip still shows while disabled (macOS hides tooltips
     /// on disabled controls, so a clear overlay carries it then; clicks stay blocked).
+    /// Don't use it on buttons inside a ControlGroup: the overlay becomes an extra blank segment.
     func tooltip(_ text: String, disabled: Bool) -> some View {
         self.help(text)
             .disabled(disabled)

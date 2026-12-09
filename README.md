@@ -12,6 +12,8 @@ Commands run with your login-shell environment (brew, nvm, …), stream their ou
 4. [Troubleshooting](#troubleshooting)
 5. [Reference](#reference): action format, built-in actions, dev services, Hatch, Playwright, code layout
 
+Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md). Developer notes (architecture, safety rules, gotchas), also used by Claude Code, are in [CLAUDE.md](CLAUDE.md).
+
 ---
 
 ## Set up a new Mac
@@ -521,5 +523,7 @@ Sources/DevDeck/
 actions/                 one folder per action; _tmux/svc.sh and _aws/fetch-keys.sh are shared helpers
 scripts/build-app.sh     .app bundling
 docs/hatch-ui.md         Hatch CLI inventory and UI design notes
+docs/verifying-changes.md  how to check a change (build, screenshots, fake actions)
+CLAUDE.md                developer notes and rules (loaded by Claude Code)
 Brewfile                 tools for a new Mac
 ```
