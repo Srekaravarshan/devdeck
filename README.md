@@ -1,40 +1,319 @@
 # DevDeck
 
-Native macOS button deck for daily dev workflows. Each button runs a shell command with your login-shell environment, streams stdout/stderr live, shows running/stopped status, and can be cancelled. Actions are plain folders, so you add one without touching the app.
+A native macOS app for running the SurveySparrow dev stack from one window: start and stop every dev service, watch their logs, bring up the Docker stack, refresh daily AWS keys, and drive the `hatch` CLI (tickets, Flock reviews, squad lines, staging). Each service runs in tmux, so you can also attach to it from Ghostty.
 
-## Stack: Swift + SwiftUI (SwiftPM), no dependencies
+Commands run with your login-shell environment (brew, nvm, …), stream their output live, and can be cancelled. Actions are plain folders under `actions/`, so you add a button without touching the app.
+
+**Contents**
+
+1. [Set up a new Mac](#set-up-a-new-mac)
+2. [AWS keys for app-v1 server](#aws-keys-for-app-v1-server)
+3. [Daily use](#daily-use)
+4. [Troubleshooting](#troubleshooting)
+5. [Reference](#reference): action format, built-in actions, dev services, Hatch, Playwright, code layout
+
+---
+
+## Set up a new Mac
+
+Requires macOS 14 (Sonoma) or later on Apple silicon. Plan for about an hour, most of it cloning repos and installing dependencies.
+
+### 1. Command Line Tools and Homebrew
+
+```bash
+xcode-select --install
+```
+
+The Command Line Tools include Swift, which is all DevDeck needs to build; full Xcode also works. Then install [Homebrew](https://brew.sh):
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+```
+
+### 2. GitHub access
+
+```bash
+brew install gh
+gh auth login                       # GitHub.com, SSH, generate and upload a new key, sign in with the browser
+gh auth refresh -h github.com -s read:packages
+```
+
+`read:packages` lets npm install Hatch from GitHub Packages (step 6). Your GitHub account must be in the `surveysparrow` org. The DevDeck repo is private, so you also need access to it.
+
+### 3. Clone DevDeck and install the tools
+
+```bash
+mkdir -p ~/Documents/personal && cd ~/Documents/personal
+gh repo clone Srekaravarshan/devdeck
+cd devdeck
+brew bundle --file=Brewfile
+```
+
+The [`Brewfile`](Brewfile) installs:
+
+| Tool | Why |
+|---|---|
+| `git`, `gh` | cloning, GitHub auth, Hatch's npm package |
+| `tmux` | every dev service runs in tmux session `ss` |
+| `nvm` | per-repo Node versions from `.nvmrc` |
+| `awscli`, `python` | fetching daily AWS keys for app-v1 server |
+| Ghostty | terminal DevDeck opens for `tmux attach` and AWS setup |
+| OrbStack | Docker engine for the Org stack (Docker Desktop also works) |
+| VS Code | the folder button next to each service opens its repo |
+
+Open OrbStack once so it finishes its own setup and installs the `docker` CLI.
+
+### 4. Shell setup (nvm)
+
+DevDeck reads your environment from a login shell (`zsh -il`), so anything it needs must be set up in `~/.zprofile` or `~/.zshrc`. Add this to `~/.zshrc`:
+
+```bash
+# nvm (Homebrew)
+export NVM_DIR="$HOME/.nvm"
+mkdir -p "$NVM_DIR"
+[ -s "/opt/homebrew/opt/nvm/nvm.sh" ] && . "/opt/homebrew/opt/nvm/nvm.sh"
+
+# Switch Node when entering a folder with .nvmrc (dev services rely on this)
+autoload -U add-zsh-hook
+load-nvmrc() {
+  local nvmrc_path="$(nvm_find_nvmrc)"
+  if [ -n "$nvmrc_path" ]; then
+    local want="$(nvm version "$(cat "$nvmrc_path")")"
+    if [ "$want" = "N/A" ]; then
+      nvm install
+    elif [ "$want" != "$(nvm version)" ]; then
+      nvm use --silent
+    fi
+  elif [ "$(nvm version)" != "$(nvm version default)" ]; then
+    nvm use default --silent
+  fi
+}
+add-zsh-hook chpwd load-nvmrc
+load-nvmrc
+```
+
+Then install a default Node (Hatch needs Node 22 or later):
+
+```bash
+exec zsh
+nvm install 24
+nvm alias default 24
+```
+
+Don't lazy-load nvm (for example `NVM_LAZY_LOAD=true` in some zsh plugins) unless `node` is still on `PATH` in a fresh `zsh -ilc 'command -v node'`. Otherwise DevDeck can't find `node` or `hatch`.
+
+### 5. Clone the SurveySparrow repos
+
+DevDeck expects these folders. To use other paths, edit [`actions/views.json`](actions/views.json) and the `SVC_DIR` lines in `actions/svc-*/service.env`.
+
+```bash
+mkdir -p ~/Documents/SurveySparrow && cd ~/Documents/SurveySparrow
+git clone git@github.com:surveysparrow/surveysparrow.git app-v1
+git clone git@github.com:surveysparrow/ss-eui-frontend.git
+git clone git@github.com:surveysparrow/ss-eui-backend.git
+git clone git@github.com:surveysparrow/ss-analyze-backend.git
+git clone git@github.com:surveysparrow/ss-integrations-backend.git
+```
+
+| Folder | Repo | Sidebar item |
+|---|---|---|
+| `app-v1` | surveysparrow/surveysparrow | app-v1 › main |
+| `worktree2` (optional) | worktree of app-v1 | app-v1 › worktree2 |
+| `ss-eui-frontend`, `ss-eui-backend` | surveysparrow/ss-eui-frontend, ss-eui-backend | EUI › worktree1 |
+| `ssf-worktree2`, `ssb-worktree2` (optional) | worktrees of the EUI repos | EUI › worktree2 |
+| `ss-analyze-backend` | surveysparrow/ss-analyze-backend | SS analyze backend |
+| `ss-integrations-backend` | surveysparrow/ss-integrations-backend | SS integrations backend |
+
+The worktrees are optional second checkouts, so you can run another branch without disturbing the first. Create them like this:
+
+```bash
+git -C app-v1 worktree add ../worktree2 <branch>
+git -C ss-eui-frontend worktree add ../ssf-worktree2 <branch>
+git -C ss-eui-backend worktree add ../ssb-worktree2 <branch>
+```
+
+If you skip them, delete their entries from `actions/views.json`.
+
+Each repo has its own setup steps (config files, `.env`, database seeds); follow its README. Install dependencies once per repo, in a new shell so `.nvmrc` switches Node first. DevDeck also has these as buttons in each service's ⋯ menu:
+
+```bash
+cd ~/Documents/SurveySparrow/app-v1 && make install-server && make install-client
+cd ~/Documents/SurveySparrow/ss-eui-frontend && npm install
+cd ~/Documents/SurveySparrow/ss-eui-backend && npm install
+cd ~/Documents/SurveySparrow/ss-analyze-backend && npm install
+cd ~/Documents/SurveySparrow/ss-integrations-backend && npm install
+```
+
+### 6. Install and sign in to Hatch
+
+Hatch is SurveySparrow's CLI for tickets, PRs, Flock reviews, squad lines and deploys. It's published to GitHub Packages:
+
+```bash
+npm config set @surveysparrow:registry https://npm.pkg.github.com
+npm config set //npm.pkg.github.com/:_authToken "$(gh auth token)"
+npm install -g @surveysparrow/hatch
+hatch --version
+```
+
+The package installs into the current nvm Node, so do this with your default Node active (step 4). Then sign in to each service Hatch uses:
+
+```bash
+hatch login                          # GitHub
+hatch jira login --email <you>@surveysparrow.com
+hatch jenkins login
+hatch aio login
+# Optional, only for ArgoCD commands: brew install argocd && hatch argocd login
+```
+
+DevDeck's **Hatch › Account** page shows which of these are signed in and opens the sign-in command in Terminal for any that aren't.
+
+### 7. Build and install DevDeck
+
+```bash
+cd ~/Documents/personal/devdeck
+make install        # builds build/DevDeck.app and copies it to /Applications
+open /Applications/DevDeck.app
+```
+
+`make` also links `~/.config/devdeck/actions` to this repo's `actions/`, so editing an `action.json` here changes the app (press ⌘R in DevDeck to reload). The app is ad-hoc signed and built on your Mac, so Gatekeeper doesn't block it.
+
+On first launch:
+- The sidebar footer shows **Login shell env loaded** once DevDeck has read your shell environment. Buttons stay disabled until then (up to 15 s).
+- Run **Tools › Env check › Check env**. `node`, `npm`, `docker` and `python3` should all resolve; `MISSING` means step 4 isn't set up for login shells.
+- DevDeck posts a notification when a long job ends, and opens Terminal for Hatch sign-ins. If macOS asks to allow notifications or to let DevDeck control Terminal, allow it.
+- Closing the window keeps DevDeck in the menu bar. Click its menu bar icon to reopen the window or start and stop services from there.
+
+To update later: `git pull && make install`, then quit and reopen DevDeck.
+
+### 8. Start the stack
+
+1. **Tools › Org stack › Start**: starts the app-v1 Docker services (Postgres, Valkey/Redis, DynamoDB, Cassandra, SQS, OpenSearch, ClickHouse, …). It opens OrbStack or Docker Desktop if the daemon isn't running. The first start pulls images and takes a while.
+2. Set up AWS keys for app-v1 server (next section).
+3. Start the services you need from their sidebar items, or **Start All** on the Overview.
+
+Start the Org stack before app-v1 server. Without Redis, the server prints `ClusterAllFailedError: Failed to refresh slots cache` in a loop.
+
+---
+
+## AWS keys for app-v1 server
+
+app-v1 server needs short-lived AWS credentials. DevDeck gets them from the AWS access portal (IAM Identity Center at `https://surveysparrow.awsapps.com/start`) with the AWS CLI. You sign in through your browser and DevDeck never sees your password.
+
+### One-time setup
+
+Open **app-v1 › main**, then app-v1 server's **⋯ › AWS SSO setup**. Ghostty opens on `aws configure sso --profile ss-dev`. Answer the prompts:
+
+| Prompt | Answer |
+|---|---|
+| SSO session name | `surveysparrow` |
+| SSO start URL | `https://surveysparrow.awsapps.com/start` |
+| SSO region | `us-east-1` |
+| SSO registration scopes | press Enter for the default |
+
+Your browser opens to approve the sign-in. Back in the terminal, pick the AWS account and role you normally use in the portal, then:
+
+| Prompt | Answer |
+|---|---|
+| Default client Region | `us-east-1` |
+| CLI default output format | press Enter |
+| Profile name (if asked) | `ss-dev` |
+
+You can run the same thing yourself in any terminal:
+
+```bash
+aws configure sso --profile ss-dev
+```
+
+To use a different profile name, set `AWS_KEYS_PROFILE` in your shell config.
+
+### Every day
+
+Press app-v1 server's **⋯ › Fetch AWS keys**:
+- If your SSO session has expired, your browser opens for `aws sso login`; approve it.
+- The keys are saved to `~/.config/devdeck/secrets/aws.env` (mode 0600, outside the repo) and the server restarts with them.
+- The service shows `AWS until <time>`. Once they expire it shows `AWS EXPIRED` and turns yellow; fetch again.
+
+### Pasting keys instead
+
+If you copy keys from the portal's "Access keys" page, use **⋯ › Paste AWS keys** and paste the `export AWS_ACCESS_KEY_ID=…` / `AWS_SECRET_ACCESS_KEY=…` / `AWS_SESSION_TOKEN=…` lines (quotes optional; comments ignored). They replace `aws.env` and the server restarts.
+
+### How the keys are handled
+
+- Every start of app-v1 server sources `aws.env` into its tmux shell, so the variables also stay set if you attach in Ghostty.
+- Keys never appear on a command line or in DevDeck's own environment. They go from the AWS CLI (or your paste) to a 0600 temp file that's deleted afterwards, then to `aws.env`.
+- To give another service the same keys, add `SVC_ENV_FILE="$HOME/.config/devdeck/secrets/aws.env"` to its `service.env`.
+- The helper is [`actions/_aws/fetch-keys.sh`](actions/_aws/fetch-keys.sh) (`setup` / `fetch <service-dir>`).
+
+---
+
+## Daily use
+
+- **Overview** (⌘0): what's running, anything that needs attention (expired AWS keys, errors) with fix buttons, every service and the checkout it runs from. **Start All / Stop All** are in the top bar.
+- **Checkout items** (app-v1 › main, EUI › worktree1, …): that checkout's services stacked, each with Start / Stop / Restart, Log and ⋯ (install, migrate, Ghostty, AWS). Only one checkout of a service can run at a time.
+- **Feedback**: after you press Start or Stop, the button shows a spinner and the service shows *Starting…* / *Stopping…* until its status confirms it.
+- **Logs** are hidden by default. Press Log (⌘L) to show a service's log; click the tab again to hide it.
+- **Ghostty**: ⋯ › Ghostty attaches to the service's tmux window. In tmux, `Ctrl-b w` picks a window and `Ctrl-b d` detaches.
+- **Hatch** section: your tickets, Flock reviews, squad lines, staging. See [Hatch section](#hatch-section).
+- **Keys:** ⌘1…⌘9 sidebar items · ⌘L log · ⌘. cancel · ⇧⌘R restart the service whose log is showing · ⌘F filter · ⌥⌘F follow · ⌘K clear · ⌘R reload actions.
+
+Services run in tmux, so they keep running when you quit DevDeck. Reopen it and it picks them up.
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Buttons stay disabled after launch | Wait for **Login shell env loaded** in the sidebar footer. If it shows a warning, your `~/.zshrc` takes over 15 s or fails in a non-terminal shell; run `time zsh -ilc true` to check. |
+| Env check shows `MISSING` for node or hatch | nvm isn't loaded in login shells, or is lazy-loaded. See [step 4](#4-shell-setup-nvm). |
+| Window is gone | DevDeck is still in the menu bar; click its icon. |
+| app-server log floods with `ClusterAllFailedError` | Redis isn't up. Start **Org stack** first. |
+| app-server can't reach AWS / shows `AWS EXPIRED` | **⋯ › Fetch AWS keys**. |
+| Fetch AWS keys says the profile isn't set up | Run **⋯ › AWS SSO setup** once. |
+| Org stack: "Docker daemon did not come up" | Open OrbStack (or Docker Desktop) and finish its setup, then Start again. |
+| A service says "Running from <other checkout>" | It's running from another checkout's item. Stop it there first. |
+| `npm install -g @surveysparrow/hatch` fails with 401/404 | `gh auth refresh -h github.com -s read:packages`, then set the token again (step 6). |
+| Hatch pages show a sign-in error | **Hatch › Account** and sign in to that service. |
+| A service won't start | Show its Log, or attach in Ghostty (⋯ › Ghostty) to see the shell. |
+
+Logs live in `~/.cache/devdeck/logs/<window>.log` and are cleared each time their service starts.
+
+---
+
+## Reference
+
+### How it works
 
 | Need | How |
 |---|---|
 | Your shell env (brew, nvm, pyenv…) | Captured once at launch from `$SHELL -ilc 'env -0'`, so both `.zprofile` and `.zshrc` run. Commands then run as `/bin/zsh -c` with that env. Without this, an app launched from Finder only gets launchd's minimal PATH. |
 | Long-running processes and cancel | `posix_spawn` puts each command in its **own process group**. Cancel sends SIGTERM to the whole group (wrapper, docker compose, node, Chromium), then SIGKILL after 5s. |
-| Live output | stdout/stderr pipes stream into the log. ANSI codes are stripped and `\r` progress redraws collapse to their last frame. |
+| Live output | stdout/stderr are split and cleaned (ANSI stripped, `\r` progress redraws collapsed) off the main thread and reach the log in batches, so a service printing thousands of lines a second can't freeze the UI. |
 | Docker / Playwright / anything | It's just a subprocess. No sandbox. |
 | Menu bar | `MenuBarExtra`, with status dots and every command button. |
 | Global shortcuts | Carbon `RegisterEventHotKey`. Works while the app is in the background and needs no Accessibility permission. |
 | `.app` | `scripts/build-app.sh` builds a release binary and wraps it in a bundle with an Info.plist and an ad-hoc signature. |
 
-Electron or Tauri would also work but add a runtime and toolchain for no capability gain here. SwiftUI covers every requirement natively.
+Swift + SwiftUI with SwiftPM and no dependencies. Electron or Tauri would also work but add a runtime and toolchain for no capability gain here.
 
-## Run
+### Build commands
 
 ```bash
 make run          # dev: swift run (inherits your terminal env)
 make app          # build/DevDeck.app
-open build/DevDeck.app
-make install      # copy to /Applications
+make install      # build and copy to /Applications
 ```
-
-`make run` and `make app` both create the symlink `~/.config/devdeck/actions -> <repo>/actions`. That folder is the default actions folder.
 
 The actions folder is resolved in this order:
 1. `$DEVDECK_ACTIONS_DIR`
 2. the folder picked in the app (stored in UserDefaults)
-3. `~/.config/devdeck/actions`
+3. `~/.config/devdeck/actions` (linked to this repo's `actions/` by `make`)
 
-Edit an `action.json`, then press ⌘R (Reload) to pick up the change.
+Debug launch variables, used for screenshots and load tests: `DEVDECK_SNAPSHOT=<png>` writes a screenshot of the window, `DEVDECK_SNAPSHOT_SELECT=<sidebar id>` opens that item, `DEVDECK_SNAPSHOT_DELAY=<s>` waits before the screenshot, and `DEVDECK_SNAPSHOT_RUN=<action>/<command>` runs a command 3 s after launch.
 
-## Action format
+### Action format
 
 One folder per action, containing an `action.json` and whatever scripts it needs:
 
@@ -72,9 +351,9 @@ actions/
       "shortcut": "ctrl+opt+cmd+s",    // global hotkey: cmd/opt/ctrl/shift + a-z, 0-9, f1-f19, space, arrows…
       "confirm": "Really?",            // show a confirm dialog first
       "role": "destructive",           // red button
-      "follow": false,
+      "follow": false,                 // true = log tail: doesn't block other buttons, auto-stopped when another runs
       "more": false,                   // true = put it in the card's ⋯ menu instead of the icon row
-      "input": { "prompt": "Paste…" }, // ask for text first; path in $DEVDECK_INPUT_FILE (0600, deleted after)                 // true = log tail: doesn't block other buttons, auto-stopped when another runs
+      "input": { "prompt": "Paste…" }, // ask for text first; path in $DEVDECK_INPUT_FILE (0600, deleted after)
       "interactiveShell": false        // true = run via `$SHELL -ilc` (shell functions like `nvm use`, .nvmrc hooks); slower
     }
   ]
@@ -87,7 +366,7 @@ actions/
 
 **Concurrency:** one command per action at a time, because Start and Stop share state. Different actions run in parallel.
 
-## Built-in actions
+### Built-in actions
 
 - **Org stack**: the `app-v1` compose project, pinned with `--project-name app-v1 -f app-v1/docker-compose.yml` so the duplicate compose file in `worktree2` is never used.
   - *Start*: if the Docker daemon is down, it opens OrbStack or Docker Desktop (whichever matches `docker context show`), waits up to 180s, then runs `docker compose up -d`.
@@ -96,7 +375,7 @@ actions/
 - **Env check**: prints the resolved `node`, `docker`, `python3` and `PATH`. There's also a `sleep 300` command for testing cancel.
 - **Playwright example**: stub, see below.
 
-## Dev services (tmux, shared with Ghostty)
+### Dev services (tmux, shared with Ghostty)
 
 Every dev server runs in its own window of the tmux session **`ss`**, not as a child of DevDeck. DevDeck and Ghostty both show the same live process, and services keep running if DevDeck quits.
 
@@ -124,23 +403,7 @@ The Start and Logs buttons are `"follow": true` commands. Their log tail doesn't
 
 In Ghostty: `tmux attach -t ss`, then `Ctrl-b w` to pick a window, `Ctrl-b n` / `Ctrl-b p` for next and previous, and `Ctrl-b d` to detach.
 
-**Env vars / daily AWS keys (app-v1 server):** **AWS keys + restart** opens a paste box.
-- Paste the `export AWS_ACCESS_KEY_ID=…` / `AWS_SECRET_ACCESS_KEY=…` / `AWS_SESSION_TOKEN=…` lines as you get them. Quotes are optional and comment lines are ignored.
-- They're saved to `~/.config/devdeck/secrets/aws.env` (mode 0600, outside the repo). Each paste replaces the whole file.
-- The server is then stopped and started again.
-- Every Start loads that file into the window's shell before running the command, so the variables also stay set in that Ghostty shell.
-- The card's status shows when the keys were last set (e.g. `env set Mon 09:14`).
-- To give another service the same keys, add `SVC_ENV_FILE="$HOME/.config/devdeck/secrets/aws.env"` to its `service.env`.
-- A pasted value never appears on a command line or in DevDeck's environment. The paste is written to a temp file (0600, deleted when the command ends) that only `svc.sh set-env` reads.
-
-**Fetch AWS keys (no copy/paste):** this uses the AWS access portal (`surveysparrow.awsapps.com/start`, IAM Identity Center) through the AWS CLI. There is no page scraping, so a website redesign can't break it.
-1. One time, press **AWS SSO setup**. Ghostty opens on `aws configure sso --profile ss-dev`. Enter the start URL and the Identity Center region, then pick the account and role you normally use.
-2. Daily, press **Fetch AWS keys**.
-   - If your session has expired, `aws sso login` opens the browser for you to approve; you sign in yourself.
-   - The keys are taken from `aws configure export-credentials`, saved to `aws.env` (with `AWS_CREDENTIAL_EXPIRATION`), and app-v1 server restarts.
-   - The status shows `AWS until <local time>`. Once the keys have expired it shows `AWS EXPIRED`, and the dot turns yellow while the server is still running.
-
-To use a different profile, set `AWS_KEYS_PROFILE`. The helper is `actions/_aws/fetch-keys.sh`.
+**AWS keys (app-v1 server):** see [AWS keys for app-v1 server](#aws-keys-for-app-v1-server). Fetch AWS keys, Paste AWS keys and AWS SSO setup are in app-v1 server's ⋯ menu.
 
 **Checkout items (`actions/views.json`):**
 - The sidebar is a flat list:
@@ -176,7 +439,7 @@ To use a different profile, set `AWS_KEYS_PROFILE`. The helper is `actions/_aws/
 
 Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is `actions/_tmux/svc.sh`, and you can also use it from a terminal.
 
-## Hatch workspaces
+### Hatch workspaces
 
 The **Hatch workspaces** item wraps `hatch clean`. It removes Hatch workspaces under `$HATCH_WORK_ROOT` (default `~/work`) **only when nothing would be lost**: no uncommitted or untracked changes, no unpushed commits, no stash.
 
@@ -191,22 +454,22 @@ The **Hatch workspaces** item wraps `hatch clean`. It removes Hatch workspaces u
 - **No `--force`:** it would delete unsaved work, so DevDeck never offers it. Use a terminal for that.
 - **Not touched:** worktrees Hatch didn't create, such as `~/work/master-fixes/*`.
 
-## Hatch section
+### Hatch section
 
 A sidebar section between Services and Tools that drives the `hatch` CLI (always `--json`; see `docs/hatch-ui.md`).
 
 - **My work**: tickets found in `~/work` manifests, the branch each DevDeck checkout is on, and ones added with **+**. Each row shows the Branch → PR → Review → Squad → Staging → Release pipeline from `hatch status`, and its blocker or next step.
-- **Ticket page**: repositories (branch, base, PR, Flock, docs), local folders, gates (Flock findings, docs, Hawk on demand), open review threads (read-only, on demand), deployments. Actions: Push & Open PR (dry run first), Start Flock Review (spends a review; confirm), Merge into Squad Line.
+- **Ticket page**: repositories (branch, base, PR, Flock, docs), local folders, gates (Flock findings, docs, Hawk on demand), open review threads (read-only, on demand), deployments. A Flock panel per open PR shows its state, open findings, and whether there are new commits since the review; Start Review and Re-verify ask first because they spend a Flock review, and Refresh Check (free) re-evaluates the PR's check. Other actions: Push & Open PR (dry run first), Merge into Squad Line.
 - **Squad lines**: lines from your tickets' PRs plus ones you add; tickets, repositories, drift and merge history. Sync Master, Deploy, Release-merge and Merge Tickets each open a sheet.
 - **Staging**: `hatch deploy --targets`, grouped, with app links; Deploy and Turn On per target.
 - **Workspaces**: `hatch clean --all --dry-run`; tick safe ones to delete.
 - **Account**: each credential's `whoami`; sign-in runs in Terminal (it's interactive).
 
-Reads run when a page opens or on Refresh, never on a timer. Anything that changes shared state goes through a sheet: squad-merge, sync, PR and release-merge need a passing dry run first (release-merge also needs the branch name typed); deploy and instance-on show the exact command. Confirmed commands run as jobs: a tab in the bottom log, a "Running" sidebar section, and a notification when they end. Deploy and instance-on can be left with Stop Waiting (Jenkins carries on); merges can't be cancelled midway.
+Nothing calls hatch at launch. Each page loads its own data when opened if it's more than 10 minutes old (staging targets are cached for a day); Refresh reloads, and **Load Statuses** on My work runs one `hatch status` per ticket. Anything that changes shared state goes through a sheet: squad-merge, sync, PR and release-merge need a passing dry run first (release-merge also needs the branch name typed); deploy and instance-on show the exact command. Confirmed commands run as jobs: a tab in the bottom log, a "Running" sidebar section, and a notification when they end. Deploy and instance-on can be left with Stop Waiting (Jenkins carries on); merges can't be cancelled midway.
 
 Not available from hatch, so not shown: who/what is on a staging target and whether it's on, Jenkins stage progress, approval counts, replying to review threads, Hawk sign-off, translations.
 
-## Playwright actions
+### Playwright actions
 
 A Playwright action is a folder with a script and an `action.json` that runs it. The process-group cancel also kills the browser.
 
@@ -235,16 +498,28 @@ cd actions/playwright-example && npm install && npx playwright install chromium 
 
 Set up the environment once with `python3 -m venv .venv && .venv/bin/pip install playwright && .venv/bin/playwright install chromium`, then use `from playwright.sync_api import sync_playwright` in `flow.py`. Run Python with `-u` or set `PYTHONUNBUFFERED=1` in `env`, otherwise output arrives in bursts.
 
-## Layout
+### Code layout
 
 ```
 Sources/DevDeck/
-  ProcessSpawner.swift   posix_spawn + process group + pipes + cancel
+  DevDeckApp.swift       App, scenes (window + menu bar), quit handling, snapshot debug hooks
   ShellEnvironment.swift login-shell env capture
-  ActionModel.swift      action.json schema + loader
-  ActionStore.swift      runs, logs, status probes, hotkey wiring
+  ProcessSpawner.swift   posix_spawn + process group + pipes + cancel
+  ActionModel.swift      action.json / views.json schema + loader
+  ActionStore.swift      runs, batched logs, status probes, pending start/stop, hotkey wiring
   HotKeys.swift          Carbon global hotkeys
-  Views.swift            main window, log view, menu bar panel
-  DevDeckApp.swift       App / scenes / quit handling
+  Views.swift            main window, detail routing, menu bar panel
+  Sidebar.swift          sidebar sections and row play buttons
+  OverviewView.swift     Overview page
+  CheckoutView.swift     checkout pages: service rows, action bar, branch labels
+  LogPane.swift          tabbed log pane
+  Theme.swift            colors, status badges, icon buttons
+  HatchModels.swift      decodable hatch --json output
+  HatchStore.swift       runs hatch, lazy per-page loading, jobs
+  HatchViews.swift       Hatch pages (My work, ticket, squad lines, staging, workspaces, account)
+  HatchSheets.swift      confirm sheets with dry runs (PR, squad-merge, sync, deploy, release)
+actions/                 one folder per action; _tmux/svc.sh and _aws/fetch-keys.sh are shared helpers
 scripts/build-app.sh     .app bundling
+docs/hatch-ui.md         Hatch CLI inventory and UI design notes
+Brewfile                 tools for a new Mac
 ```
