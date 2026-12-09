@@ -1,0 +1,17 @@
+{
+  "name": "app-v1 client",
+  "description": "tmux window ss:app-client · client dev servers :5678 + :5680, no Area51",
+  "group": "app-v1",
+  "order": 2,
+  "icon": "server.rack",
+  "repo": "${APPV1_DIR:-~/Documents/SurveySparrow/app-v1}",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" status app-client \"$DEVDECK_ACTION_DIR\"", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
+    { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop app-client" },
+    { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    {"id": "install", "title": "Install client deps (make install-client)", "more": true, "icon": "arrow.down.to.line", "run": "cd \"$APPV1_DIR\" && make install-client"},
+    { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs app-client", "follow": true },
+    { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty app-client" }
+  ]
+}

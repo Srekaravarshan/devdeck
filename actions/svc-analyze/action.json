@@ -1,0 +1,18 @@
+{
+  "name": "SS analyze backend",
+  "section": "analyze",
+  "description": "tmux window ss:analyze · ~/Documents/SurveySparrow/ss-analyze-backend → npm run start",
+  "group": "Services",
+  "order": 1,
+  "icon": "server.rack",
+  "repo": "~/Documents/SurveySparrow/ss-analyze-backend",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" status analyze \"$DEVDECK_ACTION_DIR\"", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
+    { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop analyze" },
+    { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    {"id": "install", "title": "Install deps (npm install)", "more": true, "icon": "arrow.down.to.line", "run": "cd ~/Documents/SurveySparrow/ss-analyze-backend && npm install", "interactiveShell": true},
+    { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs analyze", "follow": true },
+    { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty analyze" }
+  ]
+}

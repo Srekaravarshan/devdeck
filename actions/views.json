@@ -1,0 +1,21 @@
+{
+  // Sidebar items that bundle actions bound to one checkout, listed under their "group" heading by
+  // "label". Clicking one shows its services stacked, with one tabbed log below. Only one checkout of a service can run at a time: the other item's
+  // Start is disabled while it runs elsewhere. Bundled actions aren't listed on their own.
+  "views": [
+    { "id": "appv1", "group": "app-v1", "label": "main", "title": "app-v1", "icon": "app.badge",
+      "actions": ["svc-app-client", "svc-app-server"],
+      "env": { "APPV1_DIR": "~/Documents/SurveySparrow/app-v1" } },
+    { "id": "appv1-wt2", "group": "app-v1", "label": "worktree2", "title": "app-v1 · worktree2", "icon": "app.badge",
+      "actions": ["svc-app-client", "svc-app-server"],
+      "env": { "APPV1_DIR": "~/Documents/SurveySparrow/worktree2" } },
+    { "id": "eui-wt1", "group": "EUI", "label": "worktree1", "title": "EUI · worktree1", "icon": "rectangle.split.2x1",
+      "actions": ["svc-eui-frontend", "svc-eui-backend"],
+      "env": { "EUI_FE_DIR": "~/Documents/SurveySparrow/ss-eui-frontend",
+               "EUI_BE_DIR": "~/Documents/SurveySparrow/ss-eui-backend" } },
+    { "id": "eui-wt2", "group": "EUI", "label": "worktree2", "title": "EUI · worktree2", "icon": "rectangle.split.2x1",
+      "actions": ["svc-eui-frontend", "svc-eui-backend"],
+      "env": { "EUI_FE_DIR": "~/Documents/SurveySparrow/ssf-worktree2",
+               "EUI_BE_DIR": "~/Documents/SurveySparrow/ssb-worktree2" } },
+  ],
+}

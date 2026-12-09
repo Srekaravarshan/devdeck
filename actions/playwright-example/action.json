@@ -1,0 +1,23 @@
+{
+  "name": "Playwright example",
+  "hidden": true,
+  "description": "Stub: opens a page in Chromium and prints its title. Setup once: cd into this folder, npm install, npx playwright install chromium.",
+  "group": "Browser automation",
+  "order": 50,
+  "icon": "safari",
+  "env": { "TARGET_URL": "https://example.com", "HEADLESS": "0" },
+  "commands": [
+    {
+      "id": "run",
+      "title": "Run",
+      "icon": "play.fill",
+      "run": "node example.mjs"
+    },
+    {
+      "id": "setup",
+      "title": "Install deps",
+      "icon": "arrow.down.circle",
+      "run": "npm install && npx playwright install chromium"
+    }
+  ]
+}

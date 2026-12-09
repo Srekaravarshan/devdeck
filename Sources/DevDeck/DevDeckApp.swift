@@ -1,0 +1,84 @@
+import AppKit
+import SwiftUI
+
+@main
+struct DevDeckApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var store = ActionStore()
+
+    var body: some Scene {
+        Window("DevDeck", id: "main") {
+            MainView()
+                .environmentObject(store)
+                .environmentObject(store.hatch)
+                .frame(minWidth: 820, minHeight: 480)
+                .onAppear { appDelegate.store = store }
+        }
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Reload Actions") { store.reload() }.keyboardShortcut("r")
+                Button("Open Actions Folder") { NSWorkspace.shared.open(ActionLoader.actionsDirectory) }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+        }
+
+        MenuBarExtra {
+            MenuBarPanel().environmentObject(store)
+        } label: {
+            Image(systemName: store.anyRunning ? "server.rack" : "server.rack")
+                .task { appDelegate.store = store; store.bootstrapOnce() }
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var store: ActionStore?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Needed when run unbundled via `swift run`; harmless inside the .app.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let path = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] {
+            let delay = Double(ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_DELAY"] ?? "") ?? 6
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.snapshot(to: path) }
+        }
+    }
+
+    /// Debug: render the app's own windows to PNG (no Screen Recording permission needed).
+    /// `open -n --env DEVDECK_SNAPSHOT=/path/shot.png build/DevDeck.app`
+    private static func snapshot(to path: String) {
+        let windows = NSApp.windows.filter { $0.frame.width > 300 && $0.contentView != nil }
+        FileHandle.standardError.write("snapshot: \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width))x\(Int($0.frame.height)) visible=\($0.isVisible)" })\n".data(using: .utf8)!)
+        for (i, window) in windows.enumerated() {
+            guard let view = window.contentView?.superview ?? window.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let url = URL(fileURLWithPath: i == 0 ? path : path.replacingOccurrences(of: ".png", with: "-\(i).png"))
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store, store.anyRunning else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Commands are still running"
+        alert.informativeText = "Quitting sends SIGTERM to them. Containers already started by docker compose keep running."
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        MainActor.assumeIsolated { store.cancelAll() }
+        return .terminateNow
+    }
+}
+
+extension ActionStore {
+    private static var bootstrapped = false
+    func bootstrapOnce() {
+        guard !Self.bootstrapped else { return }
+        Self.bootstrapped = true
+        bootstrap()
+    }
+}

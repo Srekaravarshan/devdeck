@@ -1,0 +1,17 @@
+{
+  "name": "EUI backend",
+  "description": "tmux window ss:eui-be · npm run dev",
+  "group": "EUI",
+  "order": 4,
+  "icon": "server.rack",
+  "repo": "${EUI_BE_DIR:-~/Documents/SurveySparrow/ss-eui-backend}",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" status eui-be \"$DEVDECK_ACTION_DIR\"", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
+    { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop eui-be" },
+    { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    {"id": "install", "title": "Install deps (npm install)", "more": true, "icon": "arrow.down.to.line", "run": "cd \"$EUI_BE_DIR\" && npm install", "interactiveShell": true},
+    { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs eui-be", "follow": true },
+    { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty eui-be" }
+  ]
+}

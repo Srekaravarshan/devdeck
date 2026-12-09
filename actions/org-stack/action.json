@@ -1,0 +1,34 @@
+{
+  "name": "Org stack",
+  "section": "tools",
+  "description": "app-v1 docker compose: postgres, postgres-v2, valkey, dynamodb, cassandra, sqs, mailhog, opensearch + dashboards, clickhouse, haproxy.",
+  "group": "Tools",
+  "order": 21,
+  "icon": "shippingbox",
+  "cwd": "~/Documents/SurveySparrow/app-v1",
+  "env": {
+    "STACK_DIR": "~/Documents/SurveySparrow/app-v1",
+    "STACK_PROJECT": "app-v1"
+  },
+  "status": {
+    "run": "\"$DEVDECK_ACTION_DIR/status.sh\"",
+    "intervalSeconds": 15
+  },
+  "commands": [
+    {
+      "id": "start",
+      "title": "Start stack",
+      "icon": "play.fill",
+      "run": "\"$DEVDECK_ACTION_DIR/start.sh\"",
+      "shortcut": "ctrl+opt+cmd+s"
+    },
+    {
+      "id": "stop",
+      "title": "Stop stack",
+      "icon": "stop.fill",
+      "role": "destructive",
+      "run": "\"$DEVDECK_ACTION_DIR/stop.sh\"",
+      "shortcut": "ctrl+opt+cmd+x"
+    }
+  ]
+}

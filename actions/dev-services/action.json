@@ -1,0 +1,17 @@
+{
+  // All svc-* folders next to this one. Add a service = copy a svc-* folder, edit service.env + name.
+  "name": "All dev services",
+  // No sidebar page: Overview's Start All / Stop All run these commands.
+  "sidebar": false,
+  "section": "tools",
+  "description": "tmux session ss. Ghostty: tmux attach -t ss (Ctrl-b n/p or Ctrl-b w to switch windows).",
+  "group": "Tools",
+  "order": 20,
+  "icon": "square.stack.3d.up",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" summary \"$DEVDECK_ACTION_DIR\"/../svc-*", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start all", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start-all \"$DEVDECK_ACTION_DIR\"/../svc-*" },
+    { "id": "stop", "title": "Stop all", "icon": "stop.fill", "role": "destructive", "confirm": "Ctrl-C every dev service in tmux session ss?", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop-all \"$DEVDECK_ACTION_DIR\"/../svc-*" },
+    { "id": "ghostty", "title": "Open in Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty" }
+  ]
+}

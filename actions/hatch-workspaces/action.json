@@ -1,0 +1,28 @@
+{
+  // Wraps `hatch clean`: removes Hatch workspaces under $HATCH_WORK_ROOT (default ~/work) ONLY when
+  // nothing would be lost (no uncommitted/untracked changes, no unpushed commits, no stash).
+  // --force (delete unsaved work) is deliberately not offered here; use a terminal for that.
+  "name": "Hatch workspaces",
+  "group": "Tools",
+  "section": "tools",
+  "description": "hatch clean: removes only workspaces with nothing unsaved (all pushed, no local changes).",
+  "order": 22,
+  "icon": "trash.square",
+  "status": {
+    "run": "n=$(hatch clean --all --dry-run 2>/dev/null | grep -c '^  remove'); if (( n > 0 )); then echo \"$n removable\"; exit 2; else echo 'nothing to clean'; exit 1; fi",
+    "intervalSeconds": 600
+  },
+  "commands": [
+    { "id": "preview", "title": "Preview (dry run)", "icon": "eye",
+      "run": "hatch clean --all --dry-run" },
+    { "id": "clean-stale", "title": "Clean stale (idle 14d+, safe only)", "icon": "trash", "role": "destructive",
+      "confirm": "Remove every Hatch workspace idle for 14+ days that has nothing unsaved? Run Preview first to see the list.",
+      "run": "hatch clean --yes" },
+    { "id": "clean-all", "title": "Clean all safe", "icon": "trash.fill", "role": "destructive",
+      "confirm": "Remove EVERY Hatch workspace that has nothing unsaved, however recently used? (Ones with unsaved work are kept.)",
+      "run": "hatch clean --all --yes" },
+    { "id": "clean-named", "title": "Clean specific…", "icon": "text.badge.minus", "more": true,
+      "input": { "prompt": "Ticket keys, branches or paths to remove (one per line). Only removed if nothing unsaved; ones with local work are refused." },
+      "run": "names=(${(f)\"$(cat \"$DEVDECK_INPUT_FILE\")\"}); hatch clean \"${names[@]}\" --yes" }
+  ]
+}

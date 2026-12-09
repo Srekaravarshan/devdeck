@@ -1,0 +1,22 @@
+{
+  "name": "Env check",
+  "section": "tools",
+  "description": "Harmless: shows which node/docker/python the app resolves from your login shell env.",
+  "group": "Tools",
+  "order": 99,
+  "icon": "stethoscope",
+  "commands": [
+    {
+      "id": "run",
+      "title": "Check env",
+      "icon": "checklist",
+      "run": "for t in node npm npx docker python3 postman; do printf '%-8s %s\\n' $t \"$(command -v $t || echo MISSING)\"; done; echo; node -v; docker --version; echo \"docker context: $(docker context show)\"; echo; echo PATH=$PATH | tr ':' '\\n'"
+    },
+    {
+      "id": "sleep",
+      "title": "Sleep 300 (cancel test)",
+      "icon": "hourglass",
+      "run": "echo \"group $$\"; sleep 300 & sleep 300; wait"
+    }
+  ]
+}

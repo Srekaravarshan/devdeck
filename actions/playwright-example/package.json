@@ -1,0 +1,8 @@
+{
+  "name": "devdeck-playwright-example",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

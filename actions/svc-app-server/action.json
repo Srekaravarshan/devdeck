@@ -1,0 +1,24 @@
+{
+  "name": "app-v1 server",
+  "description": "tmux window ss:app-server · make dev-server",
+  "group": "app-v1",
+  "order": 1,
+  "icon": "server.rack",
+  "repo": "${APPV1_DIR:-~/Documents/SurveySparrow/app-v1}",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" status app-server \"$DEVDECK_ACTION_DIR\"", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
+    { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop app-server" },
+    { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    {"id": "install", "title": "Install server deps (make install-server)", "more": true, "icon": "arrow.down.to.line", "run": "cd \"$APPV1_DIR\" && make install-server"},
+    {"id": "migrate", "title": "Migrate (make migrate)", "more": true, "icon": "cylinder", "confirm": "Run app-v1 DB migrations (make migrate) in the selected checkout?", "run": "cd \"$APPV1_DIR\" && make migrate"},
+    { "id": "fetch-aws", "title": "Fetch AWS keys", "more": true, "starts": true, "icon": "arrow.down.circle.fill", "follow": true,
+      "run": "\"$DEVDECK_ACTIONS_ROOT/_aws/fetch-keys.sh\" fetch \"$DEVDECK_ACTION_DIR\" && \"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    { "id": "aws", "title": "Paste AWS keys", "more": true, "starts": true, "icon": "key.fill", "follow": true,
+      "input": { "prompt": "Paste today's AWS export lines (export AWS_ACCESS_KEY_ID=… / AWS_SECRET_ACCESS_KEY=… / AWS_SESSION_TOKEN=…). Saved to ~/.config/devdeck/secrets/aws.env (0600), then the server is stopped and started with them." },
+      "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" set-env \"$DEVDECK_ACTION_DIR\" && \"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs app-server", "follow": true },
+    { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty app-server" },
+    { "id": "aws-setup", "title": "AWS SSO setup", "more": true, "icon": "gearshape", "run": "\"$DEVDECK_ACTIONS_ROOT/_aws/fetch-keys.sh\" setup" }
+  ]
+}
