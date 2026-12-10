@@ -1329,6 +1329,8 @@ struct HatchWorkspacesView: View {
     @State private var selection: Set<String> = []
     @State private var confirm = false
     @State private var bulk: Bulk?
+    /// Paths to remove with `--force` (deletes unsaved work), waiting on the confirm dialog.
+    @State private var forcePaths: [String]?
 
     /// `hatch clean` without names: stale = idle 14+ days, all = every workspace. Both skip unsaved work.
     enum Bulk: String, Identifiable {
@@ -1353,8 +1355,14 @@ struct HatchWorkspacesView: View {
         (hatch.clean?.workspaces ?? []).filter { selection.contains($0.path) && $0.safe == true }.map(\.path)
     }
 
+    /// Every selected workspace, safe or not (for Force Delete Selected).
+    private var selectedPaths: [String] {
+        (hatch.clean?.workspaces ?? []).map(\.path).filter { selection.contains($0) }
+    }
+
     var body: some View {
         let rows = (hatch.clean?.workspaces ?? []).map(WorkspaceRowModel.init)
+        let all = (hatch.clean?.workspaces ?? []).map(\.path)
         HatchListPage(title: "Workspaces", error: hatch.cleanError) {
             DataTable(noun: "workspace", rows: rows, total: rows.count,
                       search: { "\($0.path) \($0.repos) \($0.status) \($0.ws.ticket ?? "") \($0.ws.branch ?? "")" },
@@ -1380,9 +1388,28 @@ struct HatchWorkspacesView: View {
             Menu {
                 Button("Clean Stale (idle 14+ days)…") { bulk = .stale }
                 Button("Clean All Safe…") { bulk = .all }
+                    .disabled(!(hatch.clean?.workspaces ?? []).contains { $0.safe == true })
+                Divider()
+                // `--all` can't be combined with `--force`, so every path is named.
+                Button("Force Delete \(selectedPaths.count) Selected…") { forcePaths = selectedPaths }
+                    .disabled(selectedPaths.isEmpty)
+                Button("Force Delete All…") { forcePaths = all }
+                    .disabled(all.isEmpty)
             } label: { Label("Clean", systemImage: "trash") }
-            .disabled(!(hatch.clean?.workspaces ?? []).contains { $0.safe == true })
-            .help("hatch clean: removes only workspaces with nothing unsaved. Unsaved work is never deleted here.")
+            .disabled(all.isEmpty)
+            .help("Clean Stale and Clean All Safe keep unsaved work. Force Delete removes it too, after a confirmation.")
+        }
+        .alert(forceTitle, isPresented: Binding(get: { forcePaths != nil }, set: { if !$0 { forcePaths = nil } }), presenting: forcePaths) { paths in
+            Button("Force Delete", role: .destructive) {
+                selection = []
+                hatch.startJob(title: "Force delete \(paths.count) workspace\(paths.count == 1 ? "" : "s")",
+                               args: ["clean"] + paths + ["--force", "--yes"]) { _ in
+                    Task { await hatch.loadClean(force: true) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { paths in
+            Text(forceMessage(paths))
         }
         .alert(bulk?.title ?? "", isPresented: Binding(get: { bulk != nil }, set: { if !$0 { bulk = nil } }), presenting: bulk) { b in
             Button("Clean", role: .destructive) {
@@ -1408,6 +1435,25 @@ struct HatchWorkspacesView: View {
                  + "\n\nHatch re-checks each one and refuses any with unsaved work.")
         }
         .task { await hatch.loadClean() }
+    }
+
+    private var forceTitle: String {
+        let n = forcePaths?.count ?? 0
+        return "Force delete \(n) workspace\(n == 1 ? "" : "s")?"
+    }
+
+    /// Counts, then names every workspace whose unsaved work would be lost.
+    private func forceMessage(_ paths: [String]) -> String {
+        let unsafe = (hatch.clean?.workspaces ?? []).filter { paths.contains($0.path) && $0.safe != true }
+        var text = "\(paths.count) workspace\(paths.count == 1 ? "" : "s"), \(unsafe.count) with unsaved work."
+        if !unsafe.isEmpty {
+            text += "\n\nThese lose uncommitted changes, unpushed commits or stashes for good:\n"
+                + unsafe.map { w in
+                    let why = (w.blockers ?? []).first.map { " (\($0))" } ?? ""
+                    return "• " + (w.path as NSString).lastPathComponent + why
+                }.sorted().joined(separator: "\n")
+        }
+        return text + "\n\nThis can't be undone. Hatch never removes the workspace your shell is in."
     }
 
     @TableColumnBuilder<WorkspaceRowModel, KeyPathComparator<WorkspaceRowModel>>

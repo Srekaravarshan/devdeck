@@ -119,6 +119,14 @@ final class HatchStore: ObservableObject {
         jobs.insert(run, at: 0)
         if jobs.count > 20, let i = jobs.lastIndex(where: { !$0.state.isRunning }) { jobs.remove(at: i) }
         logTab = run.id
+        // Debug snapshots must never change anything. A SwiftUI alert shown by a snapshot hook once fired its
+        // destructive button by itself and ran a real `hatch clean --force`, so jobs refuse to start here.
+        if ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] != nil {
+            run.appendSystem("▸ Not run: DevDeck is in snapshot mode (DEVDECK_SNAPSHOT)")
+            run.state = .failed(-1)
+            run.endedAt = Date()
+            return run
+        }
         var out = Data(), err = Data()
         let lock = NSLock()
         do {

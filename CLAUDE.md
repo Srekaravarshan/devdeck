@@ -119,7 +119,7 @@ The redesign (Claude Design canvas "DevDeck redesign", page *DevDeck v2*; plan i
 - `.copyable(value)` (Components.swift) makes keys, branches, SHAs and codes selectable with a right-click Copy. Use it for any new identifier text. Inside rows that have their own context menu, add Copy items to that menu instead.
 - ⌘R = `ActionStore.refreshCurrentPage()` (read-only reloads), ⌥⌘R = reload actions, ⌘K = `CommandPalette`, ⌘P = add selected pool bugs to the plate.
 - `DEVDECK_SNAPSHOT_SHEET=git` (on a checkout page) opens the first git-status dialog.
-- `DEVDECK_SNAPSHOT_SHEET=start|drop|block|pr|comment` (on a `bugs:item:` page) or `add` (on `desk:bugs`) opens that sheet for a screenshot; it never confirms it.
+- `DEVDECK_SNAPSHOT_SHEET=start|drop|block|pr|comment` (on a `bugs:item:` page) or `add` (on `desk:bugs`) opens that sheet for a screenshot; it never confirms it. **Never add a snapshot hook that presents an `.alert` with a destructive action**: one for Force Delete All fired its button by itself during a snapshot and ran a real `hatch clean --force`. As a backstop `HatchStore.startJob` refuses to run while `DEVDECK_SNAPSHOT` is set.
 - `plate.json` that fails to decode is copied to `plate.json.bad` and DevDeck stops saving until it reads cleanly again.
 - `Notifier` uses `UNUserNotificationCenter` inside the .app and falls back to osascript under `swift run`; it posts nothing during snapshots.
 
