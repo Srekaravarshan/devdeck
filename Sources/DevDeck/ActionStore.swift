@@ -171,6 +171,7 @@ final class ActionStore: ObservableObject {
             await MainActor.run {
                 self.envReady = true
                 self.actions.forEach { self.probe($0.id) }
+                Task { await self.hatch.preload() }   // read-only hatch calls so pages open with data
             }
         }
     }

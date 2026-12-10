@@ -463,7 +463,7 @@ struct HatchHomeView: View {
                 }
             }
         } tools: {
-            Button { Task { await hatch.refreshMyWork(checkoutPaths: store.checkoutPaths) } } label: { Label("Load Statuses", systemImage: "arrow.clockwise") }
+            Button { Task { await hatch.refreshMyWork(checkoutPaths: store.checkoutPaths) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help("Re-reads ~/work, then runs hatch status once per ticket")
             Button { adding = true } label: { Label("Add Ticket", systemImage: "plus") }
                 .help("Track a ticket that isn't in ~/work or a checkout")

@@ -202,6 +202,17 @@ final class HatchStore: ObservableObject {
         await refreshTickets()
     }
 
+    /// Launch preload: every ticket's status, then the squad lines they mention, the account and
+    /// the staging targets (disk-cached). Read-only calls; pages still skip anything fetched < 10 min ago.
+    func preload() async {
+        await refreshTickets()
+        await withTaskGroup(of: Void.self) { group in
+            for line in squadLines { group.addTask { await self.loadSquad(line) } }
+            group.addTask { await self.loadAccount() }
+            group.addTask { await self.loadTargets() }
+        }
+    }
+
     func loadTicket(_ key: String, force: Bool = false) async {
         if !force, let t = ticket(key), let at = t.fetchedAt, Date().timeIntervalSince(at) < Self.staleAfter { return }
         await refreshTicket(key)
