@@ -17,10 +17,12 @@ struct CollectionRow: Identifiable {
     let note: String
     let jiraStatus: String
     let effort: Effort?
+    let labels: [String]
     let url: String?
     var id: String { key }
     var keySort: Int { Int(key.split(separator: "-").last ?? "") ?? 0 }
     var effortSort: Int { effort.flatMap { Effort.allCases.firstIndex(of: $0) } ?? 9 }
+    var labelText: String { labels.joined(separator: " ") }
 }
 
 struct CollectionPageView: View {
@@ -34,13 +36,14 @@ struct CollectionPageView: View {
         SortKey("rank", "Rank", \CollectionRow.rank), SortKey("key", "Key", \CollectionRow.keySort),
         SortKey("title", "Title", \CollectionRow.title), SortKey("note", "Change", \CollectionRow.note),
         SortKey("status", "Jira", \CollectionRow.jiraStatus), SortKey("effort", "Effort", \CollectionRow.effortSort),
+        SortKey("labels", "Labels", \CollectionRow.labelText),
     ]
 
     var body: some View {
         let work = desk.work.first { $0.id == id }
         let rows = Self.rows(work, pool: desk.pool(triage: plate.triage))
         DataTable(noun: "ticket", rows: rows, total: rows.count,
-                  search: { "\($0.key) \($0.title) \($0.note) \($0.jiraStatus)" },
+                  search: { "\($0.key) \($0.title) \($0.note) \($0.jiraStatus) \($0.labelText)" },
                   sortKeys: Self.sortKeys, defaultSort: "rank:a", sortStorage: "collection.\(id).sortKeys", selection: $selection,
                   primary: open, columns: columns) {
             if let first = work?.notes?.split(separator: "\n").first {
@@ -62,12 +65,13 @@ struct CollectionPageView: View {
     /// Rows in the collection's order: its `items` (key + note), else its plain `tickets`.
     static func rows(_ work: DeskWork?, pool: [PoolBug]) -> [CollectionRow] {
         guard let work else { return [] }
-        let items = work.items ?? (work.tickets ?? []).map { DeskCollectionItem(key: $0, note: nil) }
+        let items = work.items ?? (work.tickets ?? []).map { DeskCollectionItem(key: $0) }
         let byKey = Dictionary(pool.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         return items.enumerated().map { i, item in
             let bug = byKey[item.key]
             return CollectionRow(rank: i + 1, key: item.key, title: bug?.title ?? item.key, note: item.note ?? "",
-                                 jiraStatus: bug?.jiraStatus ?? "", effort: bug?.effort, url: bug?.url)
+                                 jiraStatus: bug?.jiraStatus ?? "", effort: item.effort.flatMap(Effort.init(rawValue:)) ?? bug?.effort,
+                                 labels: item.labels ?? [], url: bug?.url)
         }
     }
 
@@ -84,23 +88,27 @@ struct CollectionPageView: View {
         TableColumn(h("#", \CollectionRow.rank), value: \CollectionRow.rank) { r in
             Text(verbatim: "\(r.rank)").font(.dsSmall).monospacedDigit().foregroundStyle(Theme.ink3)
         }
-        .width(min: 34, ideal: 40, max: 52)
+        .width(min: 44, ideal: 48, max: 56)
         TableColumn(h("Key", \CollectionRow.keySort), value: \CollectionRow.keySort) { r in Text(verbatim: r.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 88)
         TableColumn(h("Title", \CollectionRow.title), value: \CollectionRow.title) { r in
             Text(r.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1).help(r.title)
         }
-        .width(min: 200, ideal: 380)
+        .width(min: 160, ideal: 280)
         TableColumn(h("Change", \CollectionRow.note), value: \CollectionRow.note) { r in
             Text(r.note).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1).help(r.note)
         }
-        .width(min: 160, ideal: 320)
+        .width(min: 140, ideal: 240)
         TableColumn(h("Jira", \CollectionRow.jiraStatus), value: \CollectionRow.jiraStatus) { r in
             if r.jiraStatus.isEmpty { Text("—").foregroundStyle(Theme.ink3) } else { Pill(text: r.jiraStatus, tag: jiraTag(r.jiraStatus)) }
         }
         .width(min: 70, ideal: 100)
         TableColumn(h("Effort", \CollectionRow.effortSort), value: \CollectionRow.effortSort) { r in
-            if let e = r.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) }
+            if let e = r.effort { EffortPill(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) }
         }
         .width(min: 56, ideal: 72)
+        TableColumn(h("Labels", \CollectionRow.labelText), value: \CollectionRow.labelText) { r in
+            HStack(spacing: 4) { ForEach(r.labels, id: \.self) { Pill(text: $0) } }.help(r.labels.joined(separator: ", "))
+        }
+        .width(min: 120, ideal: 260)
     }
 }

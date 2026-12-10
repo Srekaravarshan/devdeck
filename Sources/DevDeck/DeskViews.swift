@@ -102,6 +102,10 @@ struct DeskWork: Decodable, Identifiable {
 struct DeskCollectionItem: Decodable, Hashable {
     var key: String
     var note: String?
+    /// E / EM / M / MH / H; wins over the bug pool's effort for this list.
+    var effort: String?
+    /// Jira labels.
+    var labels: [String]?
 }
 
 struct DeskTodo: Decodable, Identifiable {
