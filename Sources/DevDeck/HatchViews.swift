@@ -288,7 +288,8 @@ struct HatchPage<Content: View, Tools: View>: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .navigationTitle(title)
-        .toolbar { ToolbarItemGroup(placement: .primaryAction) { tools } }
+        // Page actions as text, so they don't read as duplicates of the window's icon buttons.
+        .toolbar { ToolbarItemGroup(placement: .primaryAction) { Group { tools }.labelStyle(.titleOnly) } }
     }
 }
 
@@ -475,7 +476,6 @@ struct HatchHomeView: View {
                     .padding(12)
                 }
             Button { starting = true } label: { Label("Start Ticket…", systemImage: "play.fill") }
-                .labelStyle(.titleAndIcon)
                 .keyboardShortcut("n", modifiers: .command)
         }
         .sheet(isPresented: $starting) { StartTicketSheet() }
@@ -680,7 +680,6 @@ struct HatchTicketView: View {
                 default: store.selectedActionID = HatchNav.squad   // deploy / release happen on the line
                 }
             }
-            .labelStyle(.titleAndIcon)
             .fixedSize()
         }
         .task(id: key) { await hatch.loadTicket(key) }
@@ -1070,7 +1069,7 @@ struct HatchSquadView: View {
             Button { sheet = .release } label: { Label("Release-merge…", systemImage: "shippingbox") }
                 .disabled(line == nil).help("Release-merge this line…")
             Button { sheet = .merge } label: { Label("Merge Tickets…", systemImage: "arrow.triangle.merge") }
-                .labelStyle(.titleAndIcon).disabled(line == nil)
+                .disabled(line == nil)
         }
         .sheet(item: $sheet) { s in
             switch s {
@@ -1183,7 +1182,7 @@ struct HatchStagingView: View {
                 .font(.system(size: 11)).foregroundStyle(Theme.ink3)
         } tools: {
             Button { Task { await hatch.loadTargets(force: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-            Button { deployAny = true } label: { Label("Deploy…", systemImage: "paperplane") }.labelStyle(.titleAndIcon)
+            Button { deployAny = true } label: { Label("Deploy…", systemImage: "paperplane") }
         }
         .sheet(item: $deploy) { t in DeploySheet(line: nil, target: t.id) }
         .sheet(isPresented: $deployAny) { DeploySheet(line: nil, target: nil) }
@@ -1282,7 +1281,7 @@ struct HatchWorkspacesView: View {
             Button { confirm = true } label: {
                 Label(picked.isEmpty ? "Delete…" : "Delete \(picked.count) Workspace\(picked.count == 1 ? "" : "s")…", systemImage: "trash")
             }
-            .labelStyle(.titleAndIcon).disabled(picked.isEmpty)
+            .disabled(picked.isEmpty)
         }
         .alert("Delete \(picked.count) workspace\(picked.count == 1 ? "" : "s") from disk?", isPresented: $confirm) {
             Button("Delete", role: .destructive) {

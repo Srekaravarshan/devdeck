@@ -108,7 +108,7 @@ Services can print thousands of lines a second (app-server prints a Redis error 
 ## SwiftUI/AppKit gotchas found the hard way
 
 - **Sidebar selection jumps** when rows change (NSTableView keeps the selected index). `Sidebar.swift` uses a mapped binding that only accepts changes when `NSApp.currentEvent` is a mouse/key event, and maps ticket pages to `hatch:home`. Don't add rows that appear/disappear above the selection without testing this.
-- **ControlGroup segments only draw SF Symbols** — a `ProgressView` label doesn't render. Show progress elsewhere (status pill).
+- **ControlGroup segments draw only SF Symbols or plain text** — a `ProgressView` label doesn't render (show progress on the status pill), and a `Label`'s symbol shows even with `.labelStyle(.titleOnly)`, so text segments need a bare `Text`. Row buttons: start/stop/restart are icons, every other command shows its title (`ActionBar.symbolOnly`).
 - `Text("#\(n)")` formats numbers with grouping (`#5,589`); use `Text(verbatim:)` for ids, PR numbers, shas.
 - Tooltips don't show on disabled controls: use `.tooltip(_:disabled:)` from Views.swift, **except inside a ControlGroup**, where its overlay renders as an extra blank segment (use `.help` + `.disabled` there).
 - `IconButton` uses `.buttonStyle(.accessoryBarAction)` for native hover/pressed feedback; prefer native styles over custom ones.

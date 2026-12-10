@@ -16,10 +16,7 @@ struct MainView: View {
             ToolbarItemGroup {
                 Button { store.reload() } label: { Label("Reload", systemImage: "arrow.triangle.2.circlepath") }
                     .help("Reload action.json / views.json (⌘R)")
-                Button { NSWorkspace.shared.open(ActionLoader.actionsDirectory) } label: {
-                    Label("Open Actions Folder", systemImage: "folder")
-                }
-                .help("Open actions folder (⇧⌘O)")
+                // Open Actions Folder lives in the File menu (⇧⌘O), not here.
             }
         }
         .background(shortcuts)

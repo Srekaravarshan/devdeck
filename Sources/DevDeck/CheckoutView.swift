@@ -214,30 +214,43 @@ private struct ActionBar: View {
     let ownerID: String
     let action: ActionDef
 
+    /// Play / stop / restart symbols read at a glance; any other command shows its title.
+    private static let symbolOnly: Set<String> = ["start", "stop", "restart"]
+
     var body: some View {
         let primary = action.manifest.commands.filter { $0.more != true && $0.id != "logs" }
+        let controls = primary.filter { Self.symbolOnly.contains($0.id) }
+        let others = primary.filter { !Self.symbolOnly.contains($0.id) }
         HStack(spacing: 6) {
-            if !primary.isEmpty {
-                ControlGroup {
-                    ForEach(primary, id: \.id) { command in
-                        let block = blockReason(command)
-                        Button { store.trigger(actionID: action.id, commandID: command.id) } label: {
-                            // Segmented controls only draw symbols; the spinner is on the status pill.
-                            Label(command.title, systemImage: command.icon ?? "play")
-                        }
-                        .tint(command.role == "destructive" ? Theme.red : nil)
-                        // Not `.tooltip(_:disabled:)`: its overlay becomes an extra (blank) segment
-                        // inside a ControlGroup. The status pill explains why a button is disabled.
-                        .help(block ?? (command.title + (command.shortcut.map { "  " + HotKeyCenter.display($0) } ?? "")))
-                        .disabled(block != nil)
-                    }
-                }
-                .labelStyle(.iconOnly)
-                .controlSize(.regular)
-                .fixedSize()
+            if !controls.isEmpty {
+                ControlGroup { buttons(controls, text: false) }
+                    .labelStyle(.iconOnly)
+                    .controlSize(.regular)
+                    .fixedSize()
+            }
+            if !others.isEmpty {
+                ControlGroup { buttons(others, text: true) }
+                    .controlSize(.regular)
+                    .fixedSize()
             }
             if action.command("logs") != nil { logButton }
             MoreMenu(action: action)
+        }
+    }
+
+    private func buttons(_ commands: [ActionManifest.CommandSpec], text: Bool) -> some View {
+        ForEach(commands, id: \.id) { command in
+            let block = blockReason(command)
+            Button { store.trigger(actionID: action.id, commandID: command.id) } label: {
+                // Segmented controls draw a label's symbol even with .titleOnly, so text buttons get a
+                // bare Text. The spinner is on the status pill (segments can't show a ProgressView).
+                if text { Text(command.title) } else { Label(command.title, systemImage: command.icon ?? "play") }
+            }
+            .tint(command.role == "destructive" ? Theme.red : nil)
+            // Not `.tooltip(_:disabled:)`: its overlay becomes an extra (blank) segment
+            // inside a ControlGroup. The status pill explains why a button is disabled.
+            .help(block ?? (command.title + (command.shortcut.map { "  " + HotKeyCenter.display($0) } ?? "")))
+            .disabled(block != nil)
         }
     }
 
