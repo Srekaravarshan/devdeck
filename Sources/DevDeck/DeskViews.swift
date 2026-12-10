@@ -26,6 +26,7 @@ struct DeskDetail: View {
         case DeskNav.todos: DeskTodosView()
         case DeskNav.backlog: DeskBacklogView()
         case DeskNav.bugs: BugPoolView().navigationTitle("Bug pool")
+        case _ where id.hasPrefix(DeskNav.collectionPrefix): CollectionPageView(id: String(id.dropFirst(DeskNav.collectionPrefix.count)))
         case _ where id.hasPrefix(DeskNav.releasePrefix): ReleasePageView(id: String(id.dropFirst(DeskNav.releasePrefix.count)))
         default:
             if let next = DeskStore.shared.nextCutoff { ReleasePageView(id: next.id) } else { DeskReleasesView() }
@@ -92,6 +93,15 @@ struct DeskWork: Decodable, Identifiable {
     var notes: String?
     var tickets: [String]?
     var updatedAt: String?
+    /// Ranked tickets with a one-line note each; a work item of kind "collection" uses these.
+    var items: [DeskCollectionItem]?
+
+    var isCollection: Bool { kind == "collection" }
+}
+
+struct DeskCollectionItem: Decodable, Hashable {
+    var key: String
+    var note: String?
 }
 
 struct DeskTodo: Decodable, Identifiable {
@@ -185,6 +195,7 @@ final class DeskStore: ObservableObject {
 
     var releases: [DeskRelease] { snapshot?.releases ?? [] }
     var work: [DeskWork] { snapshot?.work ?? [] }
+    var collections: [DeskWork] { work.filter { $0.isCollection && $0.status != "done" } }
     var todos: [DeskTodo] { snapshot?.todos ?? [] }
     var backlog: [DeskBacklogItem] { snapshot?.backlog ?? [] }
     var testing: [String: DeskTest] { snapshot?.testing ?? [:] }

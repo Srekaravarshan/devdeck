@@ -175,18 +175,6 @@ private struct AreaList: View {
         AreaRow(id: DeskNav.bugs, title: "Bug pool", icon: "tray.and.arrow.down") { count(desk.pool(triage: plate.triage).count) }
         AreaRow(id: DeskNav.backlog, title: "Backlog", icon: "tray.full") { count(desk.backlog.count) }
         AreaRow(id: AreaNav.done, title: "Done this month", icon: "checkmark.circle")
-        if !plate.open.isEmpty {
-            SubHeading(title: "On my plate")
-            ForEach(plate.open.prefix(8)) { e in
-                AreaRow(id: AreaNav.item(e.key), title: e.key, icon: e.stage == .blocked ? "exclamationmark.triangle" : "circle.dashed") {
-                    Text(e.stage.label).font(.dsCaption).foregroundStyle(Theme.ink3)
-                }
-                .contextMenu {
-                    Button("Copy Key") { copy(e.key) }
-                    if let b = e.branch ?? hatch.tickets.first(where: { $0.key == e.key })?.branch { Button("Copy Branch") { copy(b) } }
-                }
-            }
-        }
     }
 
     // MARK: Work
@@ -194,9 +182,21 @@ private struct AreaList: View {
     @ViewBuilder private var workRows: some View {
         SubHeading(title: "Bugs & plate", first: true)
         bugRows
+        collectionRows
         SubHeading(title: "Tickets")
         AreaRow(id: HatchNav.home, title: "My work", icon: "tray.full") { MyWorkTrailing() }
         releaseRows
+    }
+
+    // MARK: Collections
+
+    @ViewBuilder private var collectionRows: some View {
+        if !desk.collections.isEmpty {
+            SubHeading(title: "Collections")
+            ForEach(desk.collections) { c in
+                AreaRow(id: DeskNav.collection(c.id), title: c.title ?? c.id, icon: "list.number") { count(c.items?.count ?? c.tickets?.count ?? 0) }
+            }
+        }
     }
 
     // MARK: Hatch
@@ -278,7 +278,7 @@ extension ActionStore {
         case .home: [AreaNav.today, AreaNav.jobs, AreaNav.notifications]
         case .services: [ActionStore.overviewID] + sidebarOrder
         case .work: [AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
-            + PlateStore.shared.open.prefix(8).map { AreaNav.item($0.key) } + [HatchNav.home]
+            + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
         }
