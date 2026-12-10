@@ -28,7 +28,7 @@ struct HatchDetail: View {
                 // hatch needs the login shell's PATH; pages load their data once it is captured.
                 ProgressView("Loading shell environment…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let key = HatchNav.ticketKey(id) {
-                HatchTicketView(key: key)
+                TicketView(key: key)
             } else {
                 switch id {
                 case HatchNav.squad: HatchSquadView()
@@ -47,107 +47,6 @@ extension ActionStore {
     var checkoutPaths: [String] { actions.compactMap(\.repoPath) }
 }
 
-// MARK: - Sidebar
-
-struct HatchSidebarSection: View {
-    @EnvironmentObject private var hatch: HatchStore
-
-    var body: some View {
-        Section("Hatch") {
-            // No nested ticket rows: rows appearing above a selected item make the List move its selection.
-            HatchSidebarRow(title: "My work", icon: "tray.full") {
-                let blocked = hatch.tickets.filter { HatchPipeline($0).blocker != nil }.count
-                if hatch.tickets.contains(where: { $0.loading }) { ProgressView().controlSize(.mini) }
-                else if blocked > 0 {
-                    HStack(spacing: 3) { StatusGlyph(kind: .partial, size: 7); Text("\(blocked)") }
-                        .font(.system(size: 11)).foregroundStyle(Theme.ink2).help("\(blocked) ticket(s) blocked")
-                } else if !hatch.tickets.isEmpty {
-                    Text("\(hatch.tickets.count)").font(.system(size: 11)).foregroundStyle(Theme.ink2)
-                }
-            }
-            .tag(HatchNav.home)
-            HatchSidebarRow(title: "Squad lines", icon: "arrow.triangle.merge") { EmptyView() }.tag(HatchNav.squad)
-            HatchSidebarRow(title: "Staging", icon: "server.rack") {
-                if hatch.jobs.contains(where: { $0.state.isRunning && ["deploy", "instance-on"].contains($0.commandID) }) {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            .tag(HatchNav.staging)
-            HatchSidebarRow(title: "Workspaces", icon: "folder") {
-                if let n = hatch.clean?.workspaces?.count, n > 0 { Text("\(n)").font(.system(size: 11)).foregroundStyle(Theme.ink2) }
-            }
-            .tag(HatchNav.workspaces)
-            HatchSidebarRow(title: "Account", icon: "person.crop.circle") {
-                // ArgoCD is optional (deploy only warns without it), so it doesn't count here.
-                if hatch.updateAvailable || hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) {
-                    StatusGlyph(kind: .partial, size: 7).help("A credential needs login, or hatch needs an update")
-                }
-            }
-            .tag(HatchNav.account)
-        }
-    }
-}
-
-/// Running Hatch jobs; placed last in the sidebar so it appearing doesn't shift other rows.
-struct HatchRunningSection: View {
-    @EnvironmentObject private var hatch: HatchStore
-
-    var body: some View {
-        let running = hatch.jobs.filter { $0.state.isRunning }
-        if !running.isEmpty {
-            Section("Running") {
-                ForEach(running) { job in HatchJobSidebarRow(job: job) }
-            }
-        }
-    }
-}
-
-private struct HatchSidebarRow<Trailing: View>: View {
-    let title: String
-    let icon: String
-    @ViewBuilder let trailing: Trailing
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: icon).frame(width: 18).foregroundStyle(Theme.ink2)
-            Text(title).lineLimit(1)
-            Spacer(minLength: 4)
-            trailing
-        }
-    }
-}
-
-private struct HatchJobSidebarRow: View {
-    @EnvironmentObject private var store: ActionStore
-    @EnvironmentObject private var hatch: HatchStore
-    @ObservedObject var job: CommandRun
-
-    var body: some View {
-        Button {
-            hatch.logTab = job.id
-            if store.selectedActionID?.hasPrefix(HatchNav.prefix) != true { store.selectedActionID = HatchNav.home }
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack {
-                    ProgressView().controlSize(.mini)
-                    Text(job.title).lineLimit(1)
-                    Spacer()
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(elapsed(job.startedAt, ctx.date)).monospacedDigit().foregroundStyle(Theme.ink2)
-                    }
-                }
-                if let last = job.lines.last(where: { !$0.text.hasPrefix("▸") })?.text {
-                    Text(last).lineLimit(1).font(.system(size: 11)).foregroundStyle(Theme.ink2)
-                }
-            }
-            .font(.system(size: 12))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show its log")
-    }
-}
-
 // MARK: - Pipeline
 
 /// Where a ticket stands: Branch → PR → Review → Squad → Staging → Release, from `hatch status`.
@@ -159,6 +58,8 @@ struct HatchPipeline {
     struct Blocker { var kind: ProbeResult.Kind; var text: String }
 
     var states: [StepState] = Array(repeating: .todo, count: 6)
+    /// One short line per step for the full timeline ("2 of 2 pushed", "#5589 open", "Flock clean").
+    var details: [String] = Array(repeating: "", count: 6)
     var blocker: Blocker?
     var next: String?
 
@@ -167,7 +68,7 @@ struct HatchPipeline {
             if let e = entry.error { blocker = Blocker(kind: .error, text: e.sentence) }
             return
         }
-        let branches = s.branches ?? []
+        let branches = s.currentBranches
         let prs = branches.flatMap { $0.pull_requests ?? [] }
         let open = prs.filter { $0.state == "open" }
         let merged = prs.filter { $0.merged_at != nil || $0.state == "merged" }
@@ -214,6 +115,7 @@ struct HatchPipeline {
             states[5] = .done; reached = 6
         }
         if reached < 6, states[reached] == .todo { states[reached] = .current }
+        details = Self.details(s, branches: branches, prs: prs, open: open, merged: merged, blocking: blocking)
         if next == nil {
             next = switch reached {
             case 0: "Push the branch"
@@ -227,6 +129,98 @@ struct HatchPipeline {
     }
 }
 
+extension HatchPipeline {
+    private static func details(_ s: TicketStatus, branches: [TicketStatus.Branch], prs: [PullRequest],
+                                open: [PullRequest], merged: [PullRequest], blocking: Int) -> [String] {
+        var d = Array(repeating: "", count: 6)
+        let pushed = branches.filter { $0.remote_exists == true }.count
+        d[0] = branches.isEmpty ? "No branch yet"
+            : pushed == branches.count ? (branches.count == 1 ? "Pushed" : "\(pushed) branches pushed")
+            : pushed == 0 ? "Not pushed" : "\(pushed) of \(branches.count) pushed"
+
+        if prs.isEmpty { d[1] = "No PR yet" }
+        else if prs.count == 1, let pr = prs.first, let n = pr.number {
+            let st = pr.merged_at != nil || pr.state == "merged" ? "merged" : pr.draft == true ? "draft" : (pr.state ?? "")
+            d[1] = "#\(n) \(st)"
+        } else {
+            d[1] = [open.isEmpty ? nil : "\(open.count) open", merged.isEmpty ? nil : "\(merged.count) merged"]
+                .compactMap { $0 }.joined(separator: " · ")
+            if d[1].isEmpty { d[1] = "\(prs.count) closed" }
+        }
+
+        let flocks = open.compactMap(\.flock)
+        if blocking > 0 { d[2] = "\(blocking) blocking finding\(blocking == 1 ? "" : "s")" }
+        else if flocks.contains(where: { ["reviewing", "reverifying"].contains($0.state ?? "") }) { d[2] = "Flock reviewing" }
+        else if open.contains(where: \.flockBehindHead) { d[2] = "New commits since review" }
+        else if flocks.contains(where: { $0.state == "changes_requested" }) { d[2] = "Changes requested" }
+        else if !flocks.isEmpty && flocks.allSatisfy({ $0.state == "clean" }) { d[2] = "Flock clean" }
+        else if flocks.contains(where: { $0.state == "not_reviewed" }) { d[2] = "Not reviewed" }
+        else if let st = flocks.first?.state { d[2] = "Flock " + st.replacingOccurrences(of: "_", with: " ") }
+        else if !merged.isEmpty { d[2] = "Merged" }
+        else if !prs.isEmpty { d[2] = "No Flock review" }
+
+        if let sq = s.squad_branches?.compactMap(\.branch).first { d[3] = sq }
+        else if let base = merged.compactMap(\.base).first(where: { $0.hasPrefix("sse-squad-") }) { d[3] = base }
+        else if let base = open.compactMap(\.base).first(where: { $0.hasPrefix("sse-squad-") }) { d[3] = "PR open into \(base)" }
+        else { d[3] = "Not on a squad line" }
+
+        if let dep = s.deployments?.first {
+            let outcome = (dep.outcome ?? "unknown").replacingOccurrences(of: "_", with: " ").capitalized
+            d[4] = outcome + (dep.target_name.map { " on \($0)" } ?? "")
+            if let f = dep.failure_stage, ["failed", "unstable", "aborted"].contains(dep.outcome ?? "") { d[4] += " at \(f)" }
+        } else { d[4] = "Not deployed" }
+
+        if let base = merged.compactMap(\.base).first(where: { $0.hasPrefix("release/") || $0 == "master" }) { d[5] = "Merged into \(base)" }
+        else { d[5] = "Not released" }
+        return d
+    }
+}
+
+/// Full-width version of `PipelineView` for the ticket page: each step with its name and a detail line under it.
+struct PipelineTimeline: View {
+    let pipeline: HatchPipeline
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(HatchPipeline.Step.allCases, id: \.self) { step in
+                let i = step.rawValue
+                let state = pipeline.states[i]
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        PipelineView.dot(state).frame(width: 14, height: 14)
+                        if step != .release {
+                            Rectangle().fill(state == .done ? Tag.green.ink.opacity(0.6) : Theme.ink3.opacity(0.4))
+                                .frame(height: 1.5).padding(.trailing, 6)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.title).font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(state == .todo ? Theme.ink2 : Theme.ink)
+                        Text(PipelineView.label(state).capitalizedFirst)
+                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(color(state))
+                        if !pipeline.details[i].isEmpty {
+                            Text(verbatim: pipeline.details[i]).font(.system(size: 11)).foregroundStyle(Theme.ink2)
+                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.trailing, 10)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.hover.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.sep, lineWidth: 1))
+    }
+
+    private func color(_ s: HatchPipeline.StepState) -> Color {
+        switch s { case .done: Tag.green.ink; case .current, .running: Tag.blue.ink; case .blocked: Tag.orange.ink
+        case .failed: Tag.red.ink; case .todo: Theme.ink3 }
+    }
+}
+
+private extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }
+
 struct PipelineView: View {
     let pipeline: HatchPipeline
 
@@ -235,7 +229,7 @@ struct PipelineView: View {
             ForEach(HatchPipeline.Step.allCases, id: \.self) { step in
                 let state = pipeline.states[step.rawValue]
                 HStack(spacing: 0) {
-                    dot(state).help("\(step.title): \(label(state))")
+                    Self.dot(state).help("\(step.title): \(Self.label(state))")
                     if step != .release {
                         Rectangle().fill(state == .done ? Tag.green.ink.opacity(0.6) : Theme.ink3.opacity(0.5))
                             .frame(height: 1.5)
@@ -247,7 +241,7 @@ struct PipelineView: View {
         .frame(height: 14)
     }
 
-    @ViewBuilder private func dot(_ state: HatchPipeline.StepState) -> some View {
+    @ViewBuilder static func dot(_ state: HatchPipeline.StepState) -> some View {
         switch state {
         case .done: Image(systemName: "circle.fill").font(.system(size: 9)).foregroundStyle(Tag.green.ink)
         case .current: Image(systemName: "circle.inset.filled").font(.system(size: 11)).foregroundStyle(Tag.blue.ink)
@@ -258,7 +252,7 @@ struct PipelineView: View {
         }
     }
 
-    private func label(_ s: HatchPipeline.StepState) -> String {
+    static func label(_ s: HatchPipeline.StepState) -> String {
         switch s { case .done: "done"; case .current: "current"; case .blocked: "blocked"
         case .failed: "failed"; case .running: "running"; case .todo: "not yet" }
     }
@@ -300,7 +294,7 @@ struct HatchErrorBanner: View {
         HStack(spacing: 8) {
             StatusGlyph(kind: .partial, size: 8)
             Text(error.sentence).foregroundStyle(Theme.ink)
-            if let code = error.code { Text(code).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.ink3) }
+            if let code = error.code { Text(code).copyable(code).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.ink3) }
             Spacer()
             if let fix = error.fixCommand {
                 Button("Run \(fix.split(separator: " ").prefix(3).joined(separator: " "))…") { HatchStore.runInTerminal(fix) }
@@ -437,31 +431,76 @@ struct HatchLogPane: View {
 
 // MARK: - My work
 
+/// Hatch list pages: shared table on top, the Hatch job log below, page actions in the toolbar.
+struct HatchListPage<Content: View, Tools: View>: View {
+    @EnvironmentObject private var hatch: HatchStore
+    let title: String
+    var error: HatchError? = nil
+    @ViewBuilder let content: Content
+    @ViewBuilder let tools: Tools
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let error { HatchErrorBanner(error: error) }
+            content
+            Divider()
+            HatchLogPane().fixedSize(horizontal: false, vertical: hatch.logTab == nil)
+        }
+        .background(Theme.page)
+        .navigationTitle(title)
+        .toolbar { ToolbarItemGroup(placement: .primaryAction) { Group { tools }.labelStyle(.titleOnly) } }
+    }
+}
+
+/// One My work ticket as a table row, with sortable values.
+struct TicketRowModel: Identifiable {
+    let entry: HatchStore.TicketEntry
+    let pipeline: HatchPipeline
+    var id: String { entry.key }
+    var keySort: Int { Int(entry.key.split(separator: "-").last ?? "") ?? 0 }
+    var summary: String { entry.status?.ticket?.summary ?? entry.branch ?? "" }
+    var jira: String { entry.status?.ticket?.status ?? "" }
+    /// Steps done, so further-along tickets sort later.
+    var progress: Int { pipeline.states.filter { $0 == .done }.count }
+    var next: String { pipeline.blocker?.text ?? pipeline.next ?? "" }
+    /// Blockers first, then tickets with a next step, then the rest.
+    var nextSort: Int { pipeline.blocker != nil ? 0 : pipeline.next != nil ? 1 : 2 }
+}
+
 struct HatchHomeView: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
     @State private var adding = false
     @State private var newKey = ""
     @State private var starting = false
+    @State private var selection = Set<String>()
+
+    static let sortKeys: [SortKey<TicketRowModel>] = [
+        SortKey("key", "Ticket", \TicketRowModel.keySort), SortKey("summary", "Summary", \TicketRowModel.summary),
+        SortKey("jira", "Jira", \TicketRowModel.jira), SortKey("progress", "Pipeline", \TicketRowModel.progress),
+        SortKey("next", "Next", \TicketRowModel.nextSort),
+    ]
 
     var body: some View {
-        HatchPage(title: "My work") {
-            if hatch.tickets.isEmpty {
-                VStack(spacing: 8) {
-                    Text("No tickets yet").font(.system(size: 13, weight: .semibold))
-                    Text("Hatch finds tickets in ~/work and in the branches your checkouts are on.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.ink2)
-                    Button("Start Ticket…") { starting = true }
-                }
-                .frame(maxWidth: .infinity).padding(.top, 80)
-            } else {
-                HatchTable {
-                    HatchHeaderRow(columns: [("Ticket", 250), ("Jira", 120), ("Pipeline", 240), ("Next", nil)])
-                    ForEach(hatch.tickets) { t in
-                        Divider()
-                        HatchTicketRow(entry: t)
-                    }
-                }
+        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0)) }
+        HatchListPage(title: "My work") {
+            DataTable(noun: "ticket", rows: rows, total: rows.count,
+                      search: { [$0.id, $0.summary, $0.jira, $0.entry.branch ?? "", $0.next].joined(separator: " ") },
+                      sortKeys: Self.sortKeys, defaultSort: "next:a,key:d", sortStorage: "mywork.sortKeys", selection: $selection,
+                      primary: { store.selectedActionID = HatchNav.ticket($0) }, columns: columns) {
+                EmptyView()
+            } menu: { keys in
+                Button("Open") { if let k = keys.first { store.selectedActionID = HatchNav.ticket(k) } }.disabled(keys.count != 1)
+                Button("Refresh") { for k in keys { Task { await hatch.refreshTicket(k) } } }
+                let urls = hatch.tickets.filter { keys.contains($0.key) }.compactMap { $0.status?.ticket?.url }
+                if !urls.isEmpty { Button("Open in Jira") { urls.forEach { openURL($0) } } }
+                Button("Copy Keys") { copy(keys.sorted().joined(separator: " ")) }
+                let removable = hatch.tickets.filter { keys.contains($0.key) && $0.sources.isEmpty }
+                if !removable.isEmpty { Button("Stop Tracking") { removable.forEach { hatch.removeTicket($0.key) } } }
+            } empty: {
+                EmptyStateView(systemImage: "tray", title: "No tickets yet",
+                               message: "Hatch finds tickets in ~/work and in the branches your checkouts are on.",
+                               actionTitle: "Start Ticket…") { starting = true }
             }
         } tools: {
             Button { Task { await hatch.refreshMyWork(checkoutPaths: store.checkoutPaths) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -481,62 +520,51 @@ struct HatchHomeView: View {
         .sheet(isPresented: $starting) { StartTicketSheet() }
     }
 
-    private func add() { hatch.addTicket(newKey); newKey = ""; adding = false }
-}
-
-private struct HatchTicketRow: View {
-    @EnvironmentObject private var store: ActionStore
-    @EnvironmentObject private var hatch: HatchStore
-    let entry: HatchStore.TicketEntry
-    @State private var hovering = false
-
-    var body: some View {
-        let p = HatchPipeline(entry)
-        HStack(spacing: 12) {
+    @TableColumnBuilder<TicketRowModel, KeyPathComparator<TicketRowModel>>
+    private func columns(_ h: SortHeader<TicketRowModel>) -> some TableColumnContent<TicketRowModel, KeyPathComparator<TicketRowModel>> {
+        TableColumn(h("Ticket", \TicketRowModel.keySort), value: \TicketRowModel.keySort) { r in
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.key).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text(entry.status?.ticket?.summary ?? (entry.loading ? "Loading…" : entry.error?.sentence ?? entry.branch ?? ""))
-                    .font(.system(size: 11)).foregroundStyle(Theme.ink2).lineLimit(1)
+                Text(verbatim: r.id).font(.dsBody.weight(.semibold)).foregroundStyle(Theme.ink)
+                Text(r.entry.loading && r.summary.isEmpty ? "Loading…" : r.entry.error?.sentence ?? r.summary)
+                    .font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1)
             }
-            .frame(width: 250, alignment: .leading)
-            Group {
-                if let s = entry.status?.ticket?.status { Pill(text: s, tag: jiraTag(s)) } else { Text("—").foregroundStyle(Theme.ink3) }
-            }
-            .frame(width: 120, alignment: .leading)
-            PipelineView(pipeline: p).frame(width: 240)
+        }
+        .width(min: 180, ideal: 320)
+        TableColumn(h("Jira", \TicketRowModel.jira), value: \TicketRowModel.jira) { r in
+            if r.jira.isEmpty { Text("—").foregroundStyle(Theme.ink3) } else { JiraPill(status: r.jira) }
+        }
+        .width(min: 80, ideal: 120)
+        TableColumn(h("Pipeline", \TicketRowModel.progress), value: \TicketRowModel.progress) { r in PipelineView(pipeline: r.pipeline) }.width(min: 160, ideal: 240)
+        TableColumn(h("Next", \TicketRowModel.nextSort), value: \TicketRowModel.nextSort) { r in
             HStack(spacing: 6) {
-                if let b = p.blocker {
+                if let b = r.pipeline.blocker {
                     StatusGlyph(kind: b.kind, size: 7)
                     Text(b.text).foregroundStyle(b.kind.tag.ink)
-                } else if let n = p.next {
+                } else if let n = r.pipeline.next {
                     Text(n).foregroundStyle(Theme.ink2)
-                } else if entry.status == nil, !entry.loading, entry.error == nil {
+                } else if r.entry.status == nil, !r.entry.loading, r.entry.error == nil {
                     Text("Not loaded").foregroundStyle(Theme.ink3)
                 }
-                if entry.loading { ProgressView().controlSize(.mini) }
+                if r.entry.loading { ProgressView().controlSize(.mini) }
             }
-            .font(.system(size: 12)).lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.dsSmall).lineLimit(1)
         }
-        .padding(.horizontal, 12).frame(height: 48)
-        .background(hovering ? Theme.fill.opacity(0.5) : .clear)
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .textSelection(.disabled)   // selectable text would swallow the row's click
-        .onTapGesture { store.selectedActionID = HatchNav.ticket(entry.key) }
-        .contextMenu {
-            Button("Refresh") { Task { await hatch.refreshTicket(entry.key) } }
-            if let url = entry.status?.ticket?.url { Button("Open in Jira") { openURL(url) } }
-            if entry.sources.isEmpty { Button("Stop Tracking") { hatch.removeTicket(entry.key) } }
-        }
+        .width(min: 140, ideal: 280)
     }
+
+    private func add() { hatch.addTicket(newKey); newKey = ""; adding = false }
 }
 
 // MARK: - Ticket
 
-struct HatchTicketView: View {
+/// The one page for a ticket, opened from Work (`hatch:ticket:KEY`) and from Bugs (`bugs:item:KEY`):
+/// header, the full pipeline, the plate panel (stage, release, next step, repro, test cases, notes,
+/// setup, links, release gate) and Hatch's details (repositories, worktrees, Flock, gates, review
+/// threads, deployments). Both ids live in the Work area, so opening a ticket never swaps the sidebar.
+struct TicketView: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
+    @ObservedObject private var plate = PlateStore.shared
     let key: String
     @State private var flock: FlockReview?
     @State private var flockError: HatchError?
@@ -546,22 +574,47 @@ struct HatchTicketView: View {
     @State private var threads: [Int: PRComments] = [:]
     @State private var prSheet = false
     @State private var mergeSheet = false
+    @State private var reviewMessage = false
     @State private var flockAsk: FlockAsk?
 
     var body: some View {
         let entry = hatch.ticket(key) ?? HatchStore.TicketEntry(key: key)
         let s = entry.status
-        let branches = s?.branches ?? []
+        let branches = s?.currentBranches ?? []
         let p = HatchPipeline(entry)
+        let onPlate = plate.isOnPlate(key)
+        let tracked = hatch.ticket(key) != nil
         HatchPage(title: key, error: entry.error) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(s?.ticket?.summary ?? (entry.loading ? "Loading…" : "")).font(.system(size: 14, weight: .medium))
-                    if let st = s?.ticket?.status { Pill(text: st, tag: jiraTag(st)) }
-                    Spacer()
-                    PipelineView(pipeline: p).frame(width: 220)
+                HStack(spacing: 12) {
+                    if onPlate { BackLink(title: "My plate", parent: AreaNav.plate) }
+                    BackLink(title: "My work", parent: HatchNav.home)
                 }
-                .padding(.bottom, 16)
+                .padding(.bottom, 8)
+                if !onPlate {   // the plate panel has its own header with these
+                    HStack(spacing: 8) {
+                        Text(verbatim: key).font(.dsMono).foregroundStyle(Theme.ink2).copyable(key)
+                        if let st = s?.ticket?.status { JiraPill(status: st) }
+                        Spacer()
+                    }
+                    .padding(.bottom, 4)
+                    Text(s?.ticket?.summary ?? (entry.loading ? "Loading…" : key)).font(.dsDocTitle).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
+                }
+                PlatePanel(key: key) { PipelineTimeline(pipeline: p) }
+                if !onPlate { PipelineTimeline(pipeline: p).padding(.bottom, 16) }
+                if !tracked {
+                    HStack(spacing: Space.m) {
+                        Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.ink2)
+                        Text("Branches, PRs, Flock and deploys come from Hatch.").font(.dsSmall).foregroundStyle(Theme.ink2)
+                        Spacer()
+                        Button("Load from Hatch") { hatch.addTicket(key) }.buttonStyle(.dsSecondary)
+                            .help("Runs hatch status \(key) (read-only) and adds it to My work")
+                    }
+                    .padding(Space.m)
+                    .background(Theme.hover, in: .rect(cornerRadius: Radius.card))
+                    .padding(.bottom, 16)
+                }
 
                 HatchSection(title: "Repositories") {
                     HatchTable {
@@ -582,8 +635,8 @@ struct HatchTicketView: View {
                                 if i > 0 { Divider() }
                                 HStack {
                                     Image(systemName: "folder").foregroundStyle(Theme.ink2)
-                                    Text((path as NSString).abbreviatingWithTildeInPath).font(.system(size: 12))
-                                    if let br = GitInfo.branch(at: path) { Text(br).font(.system(size: 11)).foregroundStyle(Theme.ink2) }
+                                    Text((path as NSString).abbreviatingWithTildeInPath).copyable(path).font(.system(size: 12))
+                                    if let br = GitInfo.branch(at: path) { Text(br).copyable(br).font(.system(size: 11)).foregroundStyle(Theme.ink2) }
                                     Spacer()
                                     Button("VS Code") { openInVSCode(path) }.controlSize(.small)
                                     Button("Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }.controlSize(.small)
@@ -670,6 +723,8 @@ struct HatchTicketView: View {
                 Button("Start Flock Review…") { flockAsk = .start(key, repo: nil) }
                 Button("Re-verify Flock…") { flockAsk = .recheck(key, repo: nil) }
                 Button("Merge into Squad Line…") { mergeSheet = true }
+                Divider()
+                Button("Copy Review Message…") { reviewMessage = true }
             } label: {
                 Label(["Deploy the squad line", "Release-merge"].contains(p.next ?? "") ? "Go to Squad Lines" : (p.next ?? "Actions"), systemImage: "bolt")
             } primaryAction: {
@@ -683,9 +738,10 @@ struct HatchTicketView: View {
             }
             .fixedSize()
         }
-        .task(id: key) { await hatch.loadTicket(key) }
+        .task(id: key) { if hatch.ticket(key) != nil { await hatch.loadTicket(key) } }
         .sheet(isPresented: $prSheet) { PRSheet(key: key, sources: entry.sources) }
         .sheet(isPresented: $mergeSheet) { SquadMergeSheet(line: nil, preset: [key]) }
+        .sheet(isPresented: $reviewMessage) { ReviewMessageSheet(key: key, status: s) }
         .alert(flockAsk?.title ?? "", isPresented: Binding(get: { flockAsk != nil }, set: { if !$0 { flockAsk = nil } }),
                presenting: flockAsk) { ask in
             Button(ask.confirm) {
@@ -778,10 +834,10 @@ private struct RepoBranchRow: View {
     var body: some View {
         let pr = branch.pull_requests?.first
         HStack(spacing: 12) {
-            Text(repoShort(branch.repository)).font(.system(size: 12, weight: .medium)).frame(width: 130, alignment: .leading)
-            Text(branch.branch ?? "").font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
+            Text(repoShort(branch.repository)).copyable(branch.repository).font(.system(size: 12, weight: .medium)).frame(width: 130, alignment: .leading)
+            Text(branch.branch ?? "").copyable(branch.branch).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading).help(branch.branch ?? "")
-            Text(pr?.base ?? branch.base_ref ?? "—").font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
+            Text(pr?.base ?? branch.base_ref ?? "—").copyable(pr?.base ?? branch.base_ref).font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1)
                 .truncationMode(.middle).frame(width: 190, alignment: .leading).help(pr?.base ?? "")
             Group {
                 if let pr {
@@ -875,6 +931,10 @@ private struct FlockPRRow: View {
                     .foregroundStyle(pr.flockBehindHead ? Tag.orange.ink : Theme.ink2).lineLimit(1)
             }
             Spacer()
+            if let url = f?.url {
+                Button { openURL(url) } label: { Label("Open Flock", systemImage: "arrow.up.right.square") }
+                    .buttonStyle(.dsSecondary).help(url).contextMenu { Button("Copy Flock Link") { copy(url) } }
+            }
             if busy { ProgressView().controlSize(.small) }
             if state == "not_reviewed" || f == nil {
                 Button("Start Review…") { ask(.start(ticketKey, repo: repository)) }.controlSize(.small)
@@ -919,7 +979,7 @@ private struct FindingRow: View {
             HStack(spacing: 8) {
                 Pill(text: (finding.severity ?? "").capitalized,
                      tag: finding.severity == "high" ? .red : (finding.severity == "medium" ? .orange : .grey))
-                Text("\(finding.file ?? "")\(finding.line.map { ":\($0)" } ?? "")").font(.system(size: 11, design: .monospaced))
+                Text("\(finding.file ?? "")\(finding.line.map { ":\($0)" } ?? "")").copyable(finding.file).font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.head)
                 Text(finding.title ?? "").font(.system(size: 12)).lineLimit(1)
                 Spacer()
@@ -982,7 +1042,7 @@ struct DeploymentRow: View {
         HStack(spacing: 10) {
             StatusGlyph(kind: deployKind(deployment.outcome), size: 7)
             Text(deployment.target_name ?? "").font(.system(size: 12, weight: .medium))
-            Text("\(deployment.branch ?? "") @ \(shortSHA(deployment.head_sha))").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+            Text("\(deployment.branch ?? "") @ \(shortSHA(deployment.head_sha))").copyable(deployment.branch).font(.system(size: 12)).foregroundStyle(Theme.ink2)
             Text(deployment.outcome ?? "").font(.system(size: 12))
             if let stage = deployment.failure_stage { Text("at \(stage)").font(.system(size: 12)).foregroundStyle(Tag.red.ink) }
             Spacer()
@@ -1020,7 +1080,7 @@ struct HatchSquadView: View {
     @State private var addingLine = false
     @State private var sheet: SquadSheet?
 
-    enum SquadSheet: Identifiable { case merge, sync, deploy, release
+    enum SquadSheet: Identifiable { case merge, sync, deploy, release, message
         var id: Int { hashValue }
     }
 
@@ -1042,6 +1102,7 @@ struct HatchSquadView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .contextMenu { Button("Copy Branch “\(l)”") { copy(l) } }
                         .contextMenu { Button("Stop Tracking") { hatch.removeSquadLine(l) } }
                     }
                     Button { addingLine = true } label: { Label("Add Line", systemImage: "plus").font(.system(size: 12)) }
@@ -1072,6 +1133,8 @@ struct HatchSquadView: View {
                 .disabled(line == nil).help("Release-merge this line…")
             Button { sheet = .merge } label: { Label("Merge Tickets…", systemImage: "arrow.triangle.merge") }
                 .disabled(line == nil)
+            Button { sheet = .message } label: { Label("Copy Release Message…", systemImage: "doc.on.doc") }
+                .disabled(line == nil).help("Copy the release-merge message for the group")
         }
         .sheet(item: $sheet) { s in
             switch s {
@@ -1079,9 +1142,25 @@ struct HatchSquadView: View {
             case .sync: SyncSheet(line: line ?? "")
             case .deploy: DeploySheet(line: line, target: nil)
             case .release: ReleaseSheet(line: line ?? "")
+            case .message:
+                let tickets = lineTickets(line)
+                ReleaseMessageSheet(line: line ?? "", tickets: tickets, jiraRoot: jiraRoot(tickets))
             }
         }
         .task(id: line) { if let line { await hatch.loadSquad(line) } }
+    }
+
+    /// Jira site root from the first ticket hatch has a browse URL for.
+    private func jiraRoot(_ tickets: [String]) -> String? {
+        let url = (tickets + hatch.tickets.map(\.key)).lazy.compactMap { hatch.ticket($0)?.status?.ticket?.url }.first
+        guard let url, let r = url.range(of: "/browse/") else { return nil }
+        return String(url[..<r.lowerBound])
+    }
+
+    /// Tickets merged into the line, across its repositories.
+    private func lineTickets(_ line: String?) -> [String] {
+        guard let line, let s = hatch.squadStatus[line] else { return [] }
+        return Array(Set((s.squad_branch?.tickets ?? []) + (s.repositories ?? []).flatMap { $0.tickets ?? [] })).sorted()
     }
 }
 
@@ -1119,8 +1198,8 @@ private struct SquadDetail: View {
                         HStack(spacing: 12) {
                             Text(repoShort(r.repository)).font(.system(size: 12, weight: .medium)).frame(width: 140, alignment: .leading)
                             Text(r.base_ref ?? "—").font(.system(size: 12)).foregroundStyle(Theme.ink2).lineLimit(1).frame(width: 140, alignment: .leading)
-                            Text(shortSHA(r.current_sha)).font(.system(size: 12, design: .monospaced)).frame(width: 70, alignment: .leading)
-                            Text(shortSHA(r.remote_sha)).font(.system(size: 12, design: .monospaced)).frame(width: 70, alignment: .leading)
+                            Text(shortSHA(r.current_sha)).copyable(r.current_sha).font(.system(size: 12, design: .monospaced)).frame(width: 70, alignment: .leading)
+                            Text(shortSHA(r.remote_sha)).copyable(r.remote_sha).font(.system(size: 12, design: .monospaced)).frame(width: 70, alignment: .leading)
                             HStack(spacing: 4) {
                                 StatusGlyph(kind: r.drifted == true ? .partial : .running, size: 7)
                                 Text(r.drifted == true ? "Drifted from hatch's record" : "In sync")
@@ -1140,7 +1219,7 @@ private struct SquadDetail: View {
                             HStack {
                                 Text(m.1.ticket ?? "master synced").font(.system(size: 12, weight: .medium))
                                 Text(m.0).font(.system(size: 12)).foregroundStyle(Theme.ink2)
-                                Text(shortSHA(m.1.sha)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2)
+                                Text(shortSHA(m.1.sha)).copyable(m.1.sha).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2)
                                 Spacer()
                                 Text([m.1.requested_by, isoRelative(m.1.merged_at ?? m.1.created_at)].compactMap { $0 }.joined(separator: " · "))
                                     .font(.system(size: 11)).foregroundStyle(Theme.ink3)
@@ -1234,49 +1313,62 @@ private struct TargetRow: View {
 
 // MARK: - Workspaces
 
+/// One workspace as a table row, with sortable values.
+struct WorkspaceRowModel: Identifiable {
+    let ws: CleanReport.Workspace
+    var id: String { ws.path }
+    var path: String { (ws.path as NSString).abbreviatingWithTildeInPath }
+    var repos: String { ws.repoNames.joined(separator: ", ") }
+    var idle: Int { ws.idle_days ?? 0 }
+    var safeSort: Int { ws.safe == true ? 0 : 1 }
+    var status: String { ws.safe == true ? "Safe · all pushed" : (ws.blockers ?? [ws.reason ?? ""]).joined(separator: "; ") }
+}
+
 struct HatchWorkspacesView: View {
     @EnvironmentObject private var hatch: HatchStore
-    @State private var picked: Set<String> = []
+    @State private var selection: Set<String> = []
     @State private var confirm = false
+    @State private var bulk: Bulk?
+
+    /// `hatch clean` without names: stale = idle 14+ days, all = every workspace. Both skip unsaved work.
+    enum Bulk: String, Identifiable {
+        case stale, all
+        var id: String { rawValue }
+        var args: [String] { self == .stale ? ["clean", "--yes"] : ["clean", "--all", "--yes"] }
+        var title: String { self == .stale ? "Clean stale workspaces?" : "Clean all safe workspaces?" }
+        var message: String {
+            self == .stale
+                ? "Removes every Hatch workspace idle for 14+ days that has nothing unsaved."
+                : "Removes every Hatch workspace that has nothing unsaved, however recently used."
+        }
+    }
+
+    static let sortKeys: [SortKey<WorkspaceRowModel>] = [
+        SortKey("path", "Workspace", \WorkspaceRowModel.path), SortKey("repos", "Repos", \WorkspaceRowModel.repos),
+        SortKey("idle", "Idle", \WorkspaceRowModel.idle), SortKey("status", "Status", \WorkspaceRowModel.safeSort),
+    ]
+
+    /// Selected workspaces hatch would actually delete (nothing unsaved).
+    private var picked: [String] {
+        (hatch.clean?.workspaces ?? []).filter { selection.contains($0.path) && $0.safe == true }.map(\.path)
+    }
 
     var body: some View {
-        let list = hatch.clean?.workspaces ?? []
-        HatchPage(title: "Workspaces", error: hatch.cleanError) {
-            if list.isEmpty {
-                VStack(spacing: 6) {
-                    Text(hatch.clean == nil ? "Loading…" : "\((hatch.workRoot as NSString).abbreviatingWithTildeInPath) is empty")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Workspaces appear when you start a ticket with a workspace.").font(.system(size: 12)).foregroundStyle(Theme.ink2)
-                }
-                .frame(maxWidth: .infinity).padding(.top, 80)
-            } else {
-                HatchTable {
-                    HatchHeaderRow(columns: [("", 20), ("Workspace", 300), ("Repos", 200), ("Idle", 50), ("Status", nil)])
-                    ForEach(list) { w in
-                        Divider()
-                        HStack(spacing: 12) {
-                            Toggle("", isOn: Binding(get: { picked.contains(w.path) },
-                                                     set: { if $0 { picked.insert(w.path) } else { picked.remove(w.path) } }))
-                                .labelsHidden().disabled(w.safe != true).frame(width: 20)
-                                .help(w.safe == true ? "Select to delete" : "Has unsaved work: hatch won't delete it")
-                            Text((w.path as NSString).abbreviatingWithTildeInPath).font(.system(size: 12, weight: .medium))
-                                .frame(width: 300, alignment: .leading)
-                            Text(w.repoNames.joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Theme.ink2)
-                                .lineLimit(1).frame(width: 200, alignment: .leading)
-                            Text("\(w.idle_days ?? 0) d").font(.system(size: 12)).frame(width: 50, alignment: .leading)
-                            HStack(spacing: 5) {
-                                StatusGlyph(kind: w.safe == true ? .running : .partial, size: 7)
-                                Text(w.safe == true ? "Safe · all pushed" : (w.blockers ?? [w.reason ?? ""]).joined(separator: "; "))
-                                    .lineLimit(1).help((w.blockers ?? []).joined(separator: "\n"))
-                            }
-                            .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
-                            IconButton(systemImage: "folder", help: "Open in VS Code") { openInVSCode(w.path) }
-                        }
-                        .padding(.horizontal, 12).frame(height: 38)
-                    }
-                }
-                Text("Hatch only deletes a workspace when nothing would be lost: no uncommitted changes, unpushed commits or stashes.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.ink3).padding(.top, 8)
+        let rows = (hatch.clean?.workspaces ?? []).map(WorkspaceRowModel.init)
+        HatchListPage(title: "Workspaces", error: hatch.cleanError) {
+            DataTable(noun: "workspace", rows: rows, total: rows.count,
+                      search: { "\($0.path) \($0.repos) \($0.status) \($0.ws.ticket ?? "") \($0.ws.branch ?? "")" },
+                      sortKeys: Self.sortKeys, defaultSort: "idle:d", sortStorage: "workspaces.sortKeys", selection: $selection,
+                      primary: { openInVSCode($0) }, columns: columns) {
+                Text("Select workspaces to delete. Hatch only deletes one when nothing would be lost.")
+                    .font(.dsSmall).foregroundStyle(Theme.ink3)
+            } menu: { paths in
+                Button("Open in VS Code") { paths.forEach(openInVSCode) }
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(paths.map { URL(fileURLWithPath: $0) }) }
+                Button("Copy Path") { copy(paths.sorted().joined(separator: "\n")) }
+            } empty: {
+                EmptyStateView(systemImage: "folder", title: hatch.clean == nil ? "Loading…" : "\((hatch.workRoot as NSString).abbreviatingWithTildeInPath) is empty",
+                               message: "Workspaces appear when you start a ticket with a workspace.")
             }
         } tools: {
             Button { Task { await hatch.loadClean(force: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -1284,11 +1376,28 @@ struct HatchWorkspacesView: View {
                 Label(picked.isEmpty ? "Delete…" : "Delete \(picked.count) Workspace\(picked.count == 1 ? "" : "s")…", systemImage: "trash")
             }
             .disabled(picked.isEmpty)
+            .help(selection.count > picked.count ? "Workspaces with unsaved work are skipped" : "Delete the selected workspaces")
+            Menu {
+                Button("Clean Stale (idle 14+ days)…") { bulk = .stale }
+                Button("Clean All Safe…") { bulk = .all }
+            } label: { Label("Clean", systemImage: "trash") }
+            .disabled(!(hatch.clean?.workspaces ?? []).contains { $0.safe == true })
+            .help("hatch clean: removes only workspaces with nothing unsaved. Unsaved work is never deleted here.")
+        }
+        .alert(bulk?.title ?? "", isPresented: Binding(get: { bulk != nil }, set: { if !$0 { bulk = nil } }), presenting: bulk) { b in
+            Button("Clean", role: .destructive) {
+                hatch.startJob(title: b == .stale ? "Clean stale workspaces" : "Clean all safe workspaces", args: b.args) { _ in
+                    Task { await hatch.loadClean(force: true) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { b in
+            Text(b.message + " Ones with uncommitted changes, unpushed commits or stashes are kept.")
         }
         .alert("Delete \(picked.count) workspace\(picked.count == 1 ? "" : "s") from disk?", isPresented: $confirm) {
             Button("Delete", role: .destructive) {
-                let paths = Array(picked)
-                picked = []
+                let paths = picked
+                selection = []
                 hatch.startJob(title: "Clean \(paths.count) workspace\(paths.count == 1 ? "" : "s")", args: ["clean"] + paths + ["--yes"]) { _ in
                     Task { await hatch.loadClean(force: true) }
                 }
@@ -1299,6 +1408,21 @@ struct HatchWorkspacesView: View {
                  + "\n\nHatch re-checks each one and refuses any with unsaved work.")
         }
         .task { await hatch.loadClean() }
+    }
+
+    @TableColumnBuilder<WorkspaceRowModel, KeyPathComparator<WorkspaceRowModel>>
+    private func columns(_ h: SortHeader<WorkspaceRowModel>) -> some TableColumnContent<WorkspaceRowModel, KeyPathComparator<WorkspaceRowModel>> {
+        TableColumn(h("Workspace", \WorkspaceRowModel.path), value: \WorkspaceRowModel.path) { r in Text(r.path).font(.dsBody.weight(.medium)).lineLimit(1) }.width(min: 180, ideal: 300)
+        TableColumn(h("Repos", \WorkspaceRowModel.repos), value: \WorkspaceRowModel.repos) { r in Text(r.repos).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 100, ideal: 200)
+        TableColumn(h("Idle", \WorkspaceRowModel.idle), value: \WorkspaceRowModel.idle) { r in Text(verbatim: "\(r.idle) d").font(.dsSmall) }.width(min: 40, ideal: 56)
+        TableColumn(h("Status", \WorkspaceRowModel.safeSort), value: \WorkspaceRowModel.safeSort) { r in
+            HStack(spacing: 5) {
+                StatusGlyph(kind: r.ws.safe == true ? .running : .partial, size: 7)
+                Text(r.status).lineLimit(1).help((r.ws.blockers ?? []).joined(separator: "\n"))
+            }
+            .font(.dsSmall)
+        }
+        .width(min: 160, ideal: 420)
     }
 }
 

@@ -211,6 +211,7 @@ private struct ServiceTableRow: View {
             HStack(spacing: 8) {
                 Image(systemName: action.manifest.icon ?? "terminal").foregroundStyle(Theme.ink2).frame(width: 16)
                 Text(action.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                if let repo = action.repoPath { GitStatusBadge(path: repo) }
                 // Up/down is the play/stop button; only warnings and errors get a badge.
                 if kind == .partial || kind == .error {
                     StatusBadge(kind: kind, title: store.badgeTitle(action), help: store.probes[action.id]?.detail ?? "")

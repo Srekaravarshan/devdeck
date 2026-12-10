@@ -138,8 +138,10 @@ final class HatchStore: ObservableObject {
                         run.appendSystem("▸ \(run.cancelRequested ? "Cancelled" : "Exited \(code)") after \(elapsed(run.startedAt, run.endedAt!))")
                         let error = code == 0 ? nil : (try? JSONDecoder().decode(HatchErrorEnvelope.self, from: Self.lastJSONObject(e)))?.error
                         if let error { run.appendSystem("▸ " + error.sentence + (error.fixCommand.map { " Fix: \($0)" } ?? "")) }
-                        Self.notify(title: "\(run.title) " + (code == 0 ? "finished" : "failed"),
-                                    body: error?.sentence ?? "")
+                        if !run.cancelRequested {
+                            Notifier.shared.post("\(run.title) " + (code == 0 ? "finished" : "failed"), error?.sentence ?? "",
+                                                 kind: code == 0 ? .running : .error, page: AreaNav.jobs)
+                        }
                         onDone?(Output(json: o, error: error, code: code))
                         self?.objectWillChange.send()
                     }
@@ -160,16 +162,6 @@ final class HatchStore: ObservableObject {
     }
 
     func cancelAll() { jobs.filter { $0.state.isRunning }.forEach { $0.handle?.terminateGroup(grace: 1) } }
-
-    private static func notify(title: String, body: String) {
-        let script = "display notification \"\(body.replacingOccurrences(of: "\"", with: "'"))\" with title \"DevDeck\" subtitle \"\(title.replacingOccurrences(of: "\"", with: "'"))\""
-        DispatchQueue.global().async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", script]
-            try? p.run()
-        }
-    }
 
     /// `login` commands are interactive: run them in Terminal.
     static func runInTerminal(_ command: String) {

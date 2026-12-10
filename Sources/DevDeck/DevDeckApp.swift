@@ -16,17 +16,22 @@ struct DevDeckApp: App {
         }
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Reload Actions") { store.reload() }.keyboardShortcut("r")
+                Button("Back") { store.goBack() }.keyboardShortcut("[")
+                Button("Forward") { store.goForward() }.keyboardShortcut("]")
+                Button("Refresh Page") { store.refreshCurrentPage() }.keyboardShortcut("r")
+                Button("Reload Actions") { store.reload() }.keyboardShortcut("r", modifiers: [.command, .option])
                 Button("Open Actions Folder") { NSWorkspace.shared.open(ActionLoader.actionsDirectory) }
                     .keyboardShortcut("o", modifiers: [.command, .shift])
             }
         }
 
+        Settings { SettingsView() }
+
         MenuBarExtra {
             MenuBarPanel().environmentObject(store)
         } label: {
             Image(systemName: store.anyRunning ? "server.rack" : "server.rack")
-                .task { appDelegate.store = store; store.bootstrapOnce() }
+                .task { appDelegate.store = store; store.bootstrapOnce(); DeskStore.shared.start(); PlateStore.shared.start() }
         }
         .menuBarExtraStyle(.window)
     }
@@ -40,6 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         if let path = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] {
+            // DEVDECK_SNAPSHOT_APPEARANCE=light|dark forces the look for the shot.
+            switch ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_APPEARANCE"] {
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            default: break
+            }
             let delay = Double(ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_DELAY"] ?? "") ?? 6
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.snapshot(to: path) }
         }

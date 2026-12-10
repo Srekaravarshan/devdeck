@@ -160,6 +160,7 @@ struct ServiceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(action.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    if let repo = action.repoPath { GitStatusBadge(path: repo) }
                     if let repo = action.repoPath { RepoButtons(path: repo).opacity(hovering ? 1 : 0) }   // shown on row hover
                 }
                 if let repo = action.repoPath, let branch = GitInfo.branch(at: repo) {   // services: the checkout's branch
@@ -167,6 +168,8 @@ struct ServiceRow: View {
                         .labelStyle(BranchLabelStyle())
                         .font(.system(size: 11)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.middle)
                         .help("\(branch) — \((repo as NSString).abbreviatingWithTildeInPath)")
+                        .textSelection(.enabled)
+                        .contextMenu { Button("Copy Branch") { copy(branch) }; Button("Copy Path") { copy(repo) } }
                 } else if action.command("start") == nil, let desc = action.manifest.description {
                     Text(desc).font(.system(size: 11)).foregroundStyle(Theme.ink2).lineLimit(1).truncationMode(.tail).help(desc)
                 }

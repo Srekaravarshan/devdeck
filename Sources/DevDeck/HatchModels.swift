@@ -81,6 +81,24 @@ struct TicketStatus: Decodable {
     var evaluated_at: String?
 }
 
+extension TicketStatus {
+    /// Branches still in play. Drops superseded ones: deleted on the remote, every PR closed unmerged,
+    /// or (once the ticket has a PR into a squad line) only unmerged draft/closed PRs into master.
+    var currentBranches: [Branch] {
+        let all = branches ?? []
+        let unmerged: (PullRequest) -> Bool = { $0.merged_at == nil && $0.state != "merged" }
+        let onSquadLine = all.contains { ($0.pull_requests ?? []).contains { $0.base?.hasPrefix("sse-squad-") == true && $0.state != "closed" } }
+        return all.filter { b in
+            let prs = b.pull_requests ?? []
+            if b.remote_exists == false && prs.allSatisfy(unmerged) { return false }
+            if !prs.isEmpty && prs.allSatisfy({ $0.state == "closed" && unmerged($0) }) { return false }
+            if onSquadLine && !prs.isEmpty
+                && prs.allSatisfy({ $0.base == "master" && ($0.draft == true || $0.state == "closed") && unmerged($0) }) { return false }
+            return true
+        }
+    }
+}
+
 struct PullRequest: Decodable, Identifiable {
     var number: Int?
     var title: String?

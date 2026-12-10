@@ -163,7 +163,7 @@ struct LogPane: View {
             Button("") { follow.toggle() }.keyboardShortcut("f", modifiers: [.command, .option])
             Button("") { filterFocused = true }.keyboardShortcut("f", modifiers: .command)
             Button("") { if let run = displayedRun { clearedThrough[run.id] = run.lines.last?.id ?? -1 } }
-                .keyboardShortcut("k", modifiers: .command)
+                .keyboardShortcut("k", modifiers: [.command, .shift])
         }
         .opacity(0).allowsHitTesting(false)
     }

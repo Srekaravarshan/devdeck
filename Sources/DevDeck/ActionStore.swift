@@ -146,7 +146,33 @@ final class ActionStore: ObservableObject {
     @Published var pending: [String: Pending] = [:]
     @Published private(set) var envReady = false
     /// A view id or a standalone action id.
-    @Published var selectedActionID: String?
+    @Published var selectedActionID: String? {
+        didSet {
+            guard oldValue != selectedActionID, let old = oldValue else { return }
+            if navigatingHistory { navigatingHistory = false; return }
+            backStack.append(old)
+            if backStack.count > 50 { backStack.removeFirst() }
+            forwardStack.removeAll()
+        }
+    }
+    /// Page history for Back / Forward (⌘[ / ⌘]), like a browser.
+    @Published private(set) var backStack: [String] = []
+    @Published private(set) var forwardStack: [String] = []
+    private var navigatingHistory = false
+
+    func goBack() {
+        guard let prev = backStack.popLast() else { return }
+        if let cur = selectedActionID { forwardStack.append(cur) }
+        navigatingHistory = true
+        selectedActionID = prev
+    }
+
+    func goForward() {
+        guard let next = forwardStack.popLast() else { return }
+        if let cur = selectedActionID { backStack.append(cur) }
+        navigatingHistory = true
+        selectedActionID = next
+    }
 
     private var probeTimers: [String: Timer] = [:]
     private var probesInFlight: Set<String> = []
@@ -478,6 +504,12 @@ final class ActionStore: ObservableObject {
                         if code != 0, !run.cancelRequested { self?.pending[action.id] = nil }
                         let elapsed = String(format: "%.1fs", run.endedAt!.timeIntervalSince(run.startedAt))
                         run.appendSystem("▸ \(run.cancelRequested ? "Cancelled" : "Exited \(code)") after \(elapsed)")
+                        // Failures, and long commands that finish, are worth a notification; log tails aren't.
+                        if !run.cancelRequested, !run.isFollower, code != 0 || run.endedAt!.timeIntervalSince(run.startedAt) > 20 {
+                            Notifier.shared.post("\(action.name) · \(run.title) " + (code == 0 ? "finished" : "failed"),
+                                                 code == 0 ? "After \(elapsed)" : "Exited \(code)", kind: code == 0 ? .running : .error,
+                                                 page: action.viewID ?? action.id)
+                        }
                         self?.objectWillChange.send()
                         self?.probe(action.id)
                     }

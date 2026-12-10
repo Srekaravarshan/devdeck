@@ -14,27 +14,39 @@ struct SheetFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                if let subtitle {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(destructive ? Tag.red.ink : Theme.ink2)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: Space.m) {
+                Image(systemName: destructive ? "exclamationmark.triangle" : "arrow.triangle.branch")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(destructive ? Tag.red.ink : Theme.accentInk)
+                    .frame(width: 32, height: 32)
+                    .background(destructive ? Tag.red.fill : Theme.accentBg, in: .rect(cornerRadius: Radius.card))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                    if let subtitle {
+                        Text(subtitle).font(.dsSmall).foregroundStyle(destructive ? Tag.red.ink : Theme.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
-            content
+            .padding(.horizontal, Space.xl).padding(.top, 18).padding(.bottom, 14)
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(.horizontal, Space.xl).padding(.bottom, Space.l)
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.buttonStyle(.dsSecondary).keyboardShortcut(.cancelAction)
                 Button(confirmTitle) { confirm(); dismiss() }
+                    .buttonStyle(DSButtonStyle(kind: destructive ? .destructive : .primary))
                     .keyboardShortcut(.return, modifiers: .command)
-                    .tint(destructive ? Theme.red : nil)
-                    .buttonStyle(.borderedProminent)
                     .disabled(!canConfirm)
                     .help("⌘⏎")
             }
+            .padding(.horizontal, Space.xl).padding(.vertical, Space.m)
+            .background(Theme.side)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.sep).frame(height: 1) }
         }
-        .padding(20)
         .frame(width: 560)
+        .background(Theme.page)
     }
 }
 

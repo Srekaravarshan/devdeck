@@ -11,6 +11,15 @@ extension Color {
                            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         })
     }
+
+    fileprivate init(lightA: UInt32, _ la: CGFloat, darkA: UInt32, _ da: CGFloat) {
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = dark ? darkA : lightA
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: dark ? da : la)
+        })
+    }
 }
 
 enum Theme {
@@ -22,6 +31,59 @@ enum Theme {
     static let fill = Color(light: 0xEFEFED, dark: 0x2A2A2A)
     static let stderr = Color(light: 0xB35A11, dark: 0xEBA867)
     static let red = Color(light: 0xE03E3E, dark: 0xE5554F)
+
+    // v2 design tokens (component sheet, DevDeck v2)
+    static let page = Color(light: 0xFFFFFF, dark: 0x191919)
+    static let side = Color(light: 0xF7F7F5, dark: 0x202020)
+    static let code = Color(light: 0xF7F6F3, dark: 0x232323)
+    static let menu = Color(light: 0xFFFFFF, dark: 0x252525)
+    static let ctl = Color(light: 0xFFFFFF, dark: 0x252525)
+    static let accent = Color(light: 0x2383E2, dark: 0x2383E2)
+    static let accentInk = Color(light: 0x1C6CC4, dark: 0x5CA3EE)
+    static let green = Color(light: 0x4F9768, dark: 0x4DAB76)
+    static let orange = Color(light: 0xD9730D, dark: 0xE08A3C)
+    static let blue = Color(light: 0x2E7CD6, dark: 0x4A94E5)
+    static let grey = Color(light: 0x9B9A97, dark: 0x7F7F7D)
+    /// Hairlines and tints, as opacity over ink (rgba in the design).
+    static let sep = Color(lightA: 0x37352F, 0.09, darkA: 0xFFFFFF, 0.08)
+    static let sep2 = Color(lightA: 0x37352F, 0.16, darkA: 0xFFFFFF, 0.14)
+    static let hover = Color(lightA: 0x37352F, 0.06, darkA: 0xFFFFFF, 0.055)
+    static let sel = Color(lightA: 0x37352F, 0.08, darkA: 0xFFFFFF, 0.085)
+    static let seg = Color(lightA: 0x37352F, 0.06, darkA: 0xFFFFFF, 0.055)
+    static let ctlBorder = Color(lightA: 0x37352F, 0.16, darkA: 0xFFFFFF, 0.13)
+    static let accentBg = Color(lightA: 0x2383E2, 0.08, darkA: 0x2383E2, 0.15)
+    static let scrim = Color(lightA: 0x0F0F0F, 0.12, darkA: 0x000000, 0.4)
+}
+
+/// Spacing scale: 4 · 6 · 8 · 10 · 12 · 16 · 20 · 28 · 40.
+enum Space {
+    static let xxs: CGFloat = 4, xs: CGFloat = 6, s: CGFloat = 8, sm: CGFloat = 10, m: CGFloat = 12
+    static let l: CGFloat = 16, xl: CGFloat = 20, xxl: CGFloat = 28, xxxl: CGFloat = 40
+}
+
+/// Corner radii: tag/button 4 · card/menu 6 · window/sheet/popover 10.
+enum Radius {
+    static let tag: CGFloat = 4, card: CGFloat = 6, sheet: CGFloat = 10
+}
+
+/// Fixed heights from the sheet.
+enum Metric {
+    static let rowDense: CGFloat = 30, rowRich: CGFloat = 36, sidebarRow: CGFloat = 28
+    static let topBar: CGFloat = 52, filterBar: CGFloat = 38, drawerStrip: CGFloat = 28
+    static let tag: CGFloat = 20, smallButton: CGFloat = 22, button: CGFloat = 28
+}
+
+/// Type scale: body 13 · small 12 · caption 11 · rail 10 · title 13/600 · section 15/600 · doc title 32/700 · mono 11–12.
+extension Font {
+    static let dsBody = Font.system(size: 13)
+    static let dsSmall = Font.system(size: 12)
+    static let dsCaption = Font.system(size: 11)
+    static let dsRail = Font.system(size: 10)
+    static let dsTitle = Font.system(size: 13, weight: .semibold)
+    static let dsSection = Font.system(size: 15, weight: .semibold)
+    static let dsDocTitle = Font.system(size: 32, weight: .bold)
+    static let dsMono = Font.system(size: 12, design: .monospaced)
+    static let dsMonoSmall = Font.system(size: 11, design: .monospaced)
 }
 
 struct Tag {
@@ -110,9 +172,7 @@ struct StatusGlyph: View {
     var size: CGFloat = 8
 
     var body: some View {
-        Image(systemName: kind.glyph)
-            .font(.system(size: size, weight: .bold))
-            .foregroundStyle(kind == .stopped || kind == .unknown ? Theme.ink2 : kind.tag.ink)
+        StateGlyph(shape: kind.shape, color: kind.glyphColor, size: size)
             .frame(width: size + 2, height: size + 2)
     }
 }
@@ -125,9 +185,9 @@ struct StatusBadge: View {
     var working = false
 
     var body: some View {
-        let tag = working ? Tag.blue : kind.tag
+        let tag = working ? Tag.grey : kind.tag
         HStack(spacing: 5) {
-            if working { ProgressView().controlSize(.mini) } else { Image(systemName: kind.glyph).font(.system(size: 8, weight: .bold)) }
+            if working { ProgressView().controlSize(.mini) } else { StateGlyph(shape: kind.shape, color: kind.glyphColor, size: 8) }
             Text(title).lineLimit(1)
         }
         .font(.system(size: 12, weight: .medium))

@@ -5,6 +5,7 @@ import SwiftUI
 
 struct MainView: View {
     @EnvironmentObject private var store: ActionStore
+    @State private var palette = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_PALETTE"] != nil
 
     var body: some View {
         NavigationSplitView {
@@ -13,16 +14,30 @@ struct MainView: View {
             detail
                 // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
                 .textSelection(.enabled)
+                .safeAreaInset(edge: .top, spacing: 0) { ShellBanner() }
+                .safeAreaInset(edge: .bottom, spacing: 0) { DrawerStrip() }
         }
         .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button { store.goBack() } label: { Label("Back", systemImage: "chevron.left") }
+                    .disabled(store.backStack.isEmpty).help("Back (⌘[)")
+                Button { store.goForward() } label: { Label("Forward", systemImage: "chevron.right") }
+                    .disabled(store.forwardStack.isEmpty).help("Forward (⌘])")
+            }
             ToolbarItemGroup {
-                Button { store.reload() } label: { Label("Reload", systemImage: "arrow.triangle.2.circlepath") }
-                    .help("Reload action.json / views.json (⌘R)")
-                // Open Actions Folder lives in the File menu (⇧⌘O), not here.
+                Button { store.refreshCurrentPage() } label: { Label("Refresh", systemImage: "arrow.triangle.2.circlepath") }
+                    .help("Refresh this page (⌘R) · ⌥⌘R reloads action.json / views.json")
+                // Open Actions Folder lives in the File menu (⇧⌘O) and Settings, not here.
             }
         }
-        .background(shortcuts)
+        .sheet(isPresented: $palette) { CommandPalette() }
+        .background { Button("") { palette = true }.keyboardShortcut("k", modifiers: .command).opacity(0) }
+        .onReceive(PlateStore.shared.$entries) { _ in DispatchQueue.main.async { Notifier.shared.planCutoffWarnings(desk: .shared, plate: .shared) } }
+        .onReceive(DeskStore.shared.$snapshot) { _ in DispatchQueue.main.async { Notifier.shared.planCutoffWarnings(desk: .shared, plate: .shared) } }
+        .onReceive(store.hatch.$tickets) { _ in DispatchQueue.main.async { PlateStore.shared.applySignals(store.hatch) } }
         .onAppear {
+            PlateStore.shared.start()
+            DeskStore.shared.start()
             store.bootstrapOnce()
             if store.selectedActionID == nil { store.selectedActionID = ActionStore.overviewID }
             // Debug snapshots: preselect a view/action id.
@@ -47,6 +62,12 @@ struct MainView: View {
                 .id(id)
         } else if let id = store.selectedActionID, id.hasPrefix(HatchNav.prefix) {
             HatchDetail(id: id)
+        } else if let id = store.selectedActionID, id.hasPrefix(DeskNav.prefix) {
+            DeskDetail(id: id).id(id)
+        } else if let id = store.selectedActionID, AreaNav.owns(id) {
+            AreaPage(id: id).id(id)
+        } else if store.selectedActionID == DebugNav.components {
+            ComponentsGallery()
         } else if store.selectedActionID == ActionStore.overviewID {
             OverviewView().navigationTitle("Overview")
         } else {
@@ -69,28 +90,21 @@ struct MainView: View {
         }
         return parts.joined(separator: " · ")
     }
-
-    /// ⌘0 Overview, ⌘1…⌘9 sidebar items.
-    private var shortcuts: some View {
-        let order = store.sidebarOrder
-        return Group {
-            Button("") { store.selectedActionID = ActionStore.overviewID }.keyboardShortcut("0", modifiers: .command)
-            ForEach(0..<min(order.count, 9), id: \.self) { i in
-                Button("") { store.selectedActionID = order[i] }
-                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
-            }
-        }
-        .opacity(0).allowsHitTesting(false)
-    }
 }
 
-/// Debug snapshots can't render the sidebar's vibrancy; paint it solid when DEVDECK_SNAPSHOT is set.
-struct SnapshotOpaqueBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] != nil {
-            content.scrollContentBackground(.hidden).background(Color(nsColor: .windowBackgroundColor))
-        } else {
-            content
+/// Shell loading lives in the page (not a sidebar footer): actions stay disabled until the login shell's env is captured.
+private struct ShellBanner: View {
+    @EnvironmentObject private var store: ActionStore
+    @State private var dismissed = false
+
+    var body: some View {
+        if !store.envReady {
+            ErrorBanner(message: "Loading your login shell environment… Start and Hatch actions wait for it.", level: .info)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.sep).frame(height: 1) }
+        } else if let err = ShellEnvironment.shared.captureError, !dismissed {
+            ErrorBanner(message: "Login shell env not loaded; commands use a minimal PATH.", code: err, level: .warning,
+                        onDismiss: { dismissed = true })
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.sep).frame(height: 1) }
         }
     }
 }
@@ -125,6 +139,8 @@ private struct EmptyState: View {
 struct MenuBarPanel: View {
     @EnvironmentObject private var store: ActionStore
     @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var desk = DeskStore.shared
+    @ObservedObject private var plate = PlateStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -137,8 +153,46 @@ struct MenuBarPanel: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             Divider()
+            if let next = desk.nextCutoff, let c = next.cutoffDate {
+                Button { open(DeskNav.release(next.id)) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "flag").foregroundStyle(ReleaseHeader.urgency(c).ink)
+                        Text(verbatim: next.name ?? next.id).font(.dsMonoSmall).foregroundStyle(Theme.ink)
+                        Spacer()
+                        TagPill(text: ReleaseHeader.countdown(to: c), tag: ReleaseHeader.urgency(c))
+                    }
+                    .padding(.horizontal, 12).frame(height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Divider()
+            }
+            let running = store.hatch.jobs.filter { $0.state.isRunning }
+            ForEach(running) { j in
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(j.title).font(.dsSmall).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 12).frame(height: 24)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    if !plate.open.isEmpty {
+                        Text("My plate").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+                            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+                        ForEach(plate.open.prefix(6)) { e in
+                            Button { open(AreaNav.item(e.key)) } label: {
+                                HStack(spacing: 7) {
+                                    Text(verbatim: e.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2)
+                                    Text(e.nextStep ?? defaultNext(e)).font(.dsSmall).foregroundStyle(Theme.ink).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    PlateStagePill(stage: e.stage)
+                                }
+                                .padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                     ForEach(store.sidebarSections, id: \.title) { section in
                         Text(section.title).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
                             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)

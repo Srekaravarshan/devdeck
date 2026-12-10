@@ -179,7 +179,7 @@ make install        # builds build/DevDeck.app and copies it to /Applications
 open /Applications/DevDeck.app
 ```
 
-`make` also links `~/.config/devdeck/actions` to this repo's `actions/`, so editing an `action.json` here changes the app (press ⌘R in DevDeck to reload). The app is ad-hoc signed and built on your Mac, so Gatekeeper doesn't block it.
+`make` also links `~/.config/devdeck/actions` to this repo's `actions/`, so editing an `action.json` here changes the app (press ⌥⌘R in DevDeck to reload). The app is ad-hoc signed and built on your Mac, so Gatekeeper doesn't block it.
 
 On first launch:
 - The sidebar footer shows **Login shell env loaded** once DevDeck has read your shell environment. Buttons stay disabled until then (up to 15 s).
@@ -258,7 +258,7 @@ If you copy keys from the portal's "Access keys" page, use **⋯ › Paste AWS k
 - **Logs** are hidden by default. Press Log (⌘L) to show a service's log; click the tab again to hide it.
 - **Ghostty**: ⋯ › Ghostty attaches to the service's tmux window. In tmux, `Ctrl-b w` picks a window and `Ctrl-b d` detaches.
 - **Hatch** section: your tickets, Flock reviews, squad lines, staging. See [Hatch section](#hatch-section).
-- **Keys:** ⌘1…⌘9 sidebar items · ⌘L log · ⌘. cancel · ⇧⌘R restart the service whose log is showing · ⌘F filter · ⌥⌘F follow · ⌘K clear · ⌘R reload actions.
+- **Keys:** ⌘1…⌘5 areas · ⌥⌘1…⌥⌘9 pages in the area · ⌘L log · ⌘. cancel · ⇧⌘R restart the service whose log is showing · ⌘F filter · ⌥⌘F follow · ⇧⌘K clear · ⌘K command palette · ⌘R refresh the page · ⌥⌘R reload actions · ⌘P add selected bugs to your plate.
 
 Services run in tmux, so they keep running when you quit DevDeck. Reopen it and it picks them up.
 
@@ -313,7 +313,7 @@ The actions folder is resolved in this order:
 2. the folder picked in the app (stored in UserDefaults)
 3. `~/.config/devdeck/actions` (linked to this repo's `actions/` by `make`)
 
-Debug launch variables, used for screenshots and load tests: `DEVDECK_SNAPSHOT=<png>` writes a screenshot of the window, `DEVDECK_SNAPSHOT_SELECT=<sidebar id>` opens that item, `DEVDECK_SNAPSHOT_DELAY=<s>` waits before the screenshot, and `DEVDECK_SNAPSHOT_RUN=<action>/<command>` runs a command 3 s after launch.
+Debug launch variables, used for screenshots and load tests: `DEVDECK_SNAPSHOT=<png>` writes a screenshot of the window, `DEVDECK_SNAPSHOT_SELECT=<sidebar id>` opens that item, `DEVDECK_SNAPSHOT_DELAY=<s>` waits before the screenshot, `DEVDECK_SNAPSHOT_RUN=<action>/<command>` runs a command 3 s after launch, `DEVDECK_SNAPSHOT_APPEARANCE=light|dark` forces the look, `DEVDECK_PLATE_FILE=<json>` uses a test plate instead of yours, and `DEVDECK_SNAPSHOT_PALETTE=1` opens the ⌘K palette. `DEVDECK_SNAPSHOT_SELECT=debug:components` opens a hidden page with every shared component.
 
 ### Action format
 
@@ -379,7 +379,7 @@ actions/
 
 ### Dev services (tmux, shared with Ghostty)
 
-Every dev server runs in its own window of the tmux session **`ss`**, not as a child of DevDeck. DevDeck and Ghostty both show the same live process, and services keep running if DevDeck quits.
+Every dev server runs in its own window of the tmux session **`ss`**, not as a child of DevDeck. DevDeck and Ghostty both show the same live process, and services keep running if DevDeck quits. The tmux server itself runs as a launchd agent (`~/Library/LaunchAgents/local.devdeck.tmux.plist`, created the first time a service starts with no tmux running), so it never depends on DevDeck. To remove it: `launchctl bootout gui/$(id -u)/local.devdeck.tmux` and delete the plist.
 
 | Service | Window | Repo | Command |
 |---|---|---|---|
@@ -420,7 +420,7 @@ In Ghostty: `tmux attach -t ss`, then `Ctrl-b w` to pick a window, `Ctrl-b n` / 
 - **Overview:** what's running, what needs attention (with fix-it buttons), every service with the checkout it runs from, recent tasks, and tools.
 - **Detail pane:** the checkout's services as stacked rows (status · Start/Stop/Restart · Log · ⋯), one tabbed log below: a tab per service plus a closable tab per task.
 - **Tasks:** one-off commands (install, migrate, …) show as a row under their service and get their own log tab, while the service log keeps streaming. Success folds away after a few seconds; failures stay with Retry.
-- **Keys:** ⌘L show log · ⌘. cancel · ⇧⌘R restart the service whose log is showing · ⌘F filter · ⌥⌘F follow · ⌘K clear view · ⌘R reload actions.
+- **Keys:** ⌘L show log · ⌘. cancel · ⇧⌘R restart the service whose log is showing · ⌘F filter · ⌥⌘F follow · ⇧⌘K clear view · ⌘R refresh the page · ⌥⌘R reload actions.
 - **Env:** each item binds its actions to one checkout through `env` (`APPV1_DIR`, `EUI_FE_DIR`, `EUI_BE_DIR`). `service.env` uses it with a default, e.g. `SVC_DIR="${APPV1_DIR:-…/app-v1}"`.
 - **Only one checkout per service can run:**
   - On the other item, the status shows a blue "Other checkout · running from worktree2".
@@ -441,35 +441,68 @@ In Ghostty: `tmux attach -t ss`, then `Ctrl-b w` to pick a window, `Ctrl-b n` / 
 
 Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is `actions/_tmux/svc.sh`, and you can also use it from a terminal.
 
-### Hatch workspaces
+### Sidebar
 
-The **Hatch workspaces** item wraps `hatch clean`. It removes Hatch workspaces under `$HATCH_WORK_ROOT` (default `~/work`) **only when nothing would be lost**: no uncommitted or untracked changes, no unpushed commits, no stash.
+One sidebar column: a 52 pt icon rail with four areas, and the list of the chosen area's pages.
 
-| Command | What it runs |
-|---|---|
-| Preview | `hatch clean --all --dry-run` |
-| Clean stale | `hatch clean --yes` (idle 14+ days; asks to confirm) |
-| Clean all safe | `hatch clean --all --yes` (asks to confirm) |
-| Clean specific… (⋯) | paste tickets, branches or paths; `hatch clean <names> --yes` |
+| Area | Key | Pages |
+|---|---|---|
+| Home | ⌘1 | Today (next cutoff, stack, jobs, your todos) · Jobs · Notifications |
+| Services | ⌘2 | Overview · checkouts · single services · tools |
+| Work | ⌘3 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
+| Hatch | ⌘4 | Squad lines · Staging · Workspaces · Account |
 
-- **Status:** shows `N removable`. It refreshes every 10 minutes.
-- **No `--force`:** it would delete unsaved work, so DevDeck never offers it. Use a terminal for that.
-- **Not touched:** worktrees Hatch didn't create, such as `~/work/master-fixes/*`.
+Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail shows how many jobs are running and opens Home › Jobs. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
 
 ### Hatch section
 
-A sidebar section between Services and Tools that drives the `hatch` CLI (always `--json`; see `docs/hatch-ui.md`).
+My work and ticket pages are in the Work area; the Hatch area (⌘4) has Squad lines, Staging, Workspaces and Account. Both drive the `hatch` CLI (always `--json`; see `docs/hatch-ui.md`).
 
-- **My work**: tickets found in `~/work` manifests, the branch checked out in each DevDeck checkout or any other git worktree of the same repos (such as `~/work/master-fixes/*`), and ones added with **Add Ticket**. A branch that isn't checked out anywhere isn't found; add its ticket by hand. Page text can be selected and copied (clickable rows have right-click Copy on their keys instead). Each row shows the Branch → PR → Review → Squad → Staging → Release pipeline from `hatch status`, and its blocker or next step.
+- **My work**: tickets found in `~/work` manifests, the branch checked out in each DevDeck checkout or any other git worktree of the same repos (such as `~/work/master-fixes/*`), and ones added with **Add Ticket**. A branch that isn't checked out anywhere isn't found; add its ticket by hand. Each row shows the Branch → PR → Review → Squad → Staging → Release pipeline from `hatch status`, and its blocker or next step. A ticket's page shows the same pipeline full width, with each step's state and a detail line (push state, PR number, Flock result, squad line, last deploy, release merge).
 - **Ticket page**: repositories (branch, base, PR, Flock, docs), local folders, gates (Flock findings, docs, Hawk on demand), open review threads (read-only, on demand), deployments. A Flock panel per open PR shows its state, open findings, and whether there are new commits since the review; Start Review and Re-verify ask first because they spend a Flock review, and Refresh Check (free) re-evaluates the PR's check. Other actions: Push & Open PR (dry run first), Merge into Squad Line.
 - **Squad lines**: lines from your tickets' PRs plus ones you add; tickets, repositories, drift and merge history. Sync Master, Deploy, Release-merge and Merge Tickets each open a sheet.
 - **Staging**: `hatch deploy --targets`, grouped, with app links; Deploy and Turn On per target.
-- **Workspaces**: `hatch clean --all --dry-run`; tick safe ones to delete.
+- **Workspaces**: `hatch clean --all --dry-run` under `$HATCH_WORK_ROOT` (default `~/work`). Select workspaces and **Delete** (`hatch clean <paths> --yes`), or **Clean** › Clean Stale (`hatch clean --yes`, idle 14+ days) or Clean All Safe (`hatch clean --all --yes`); each asks first. Hatch only removes a workspace when nothing would be lost (no uncommitted or untracked changes, unpushed commits or stash); `--force` is never offered, so use a terminal for that. Worktrees Hatch didn't create, such as `~/work/master-fixes/*`, aren't touched.
 - **Account**: each credential's `whoami`; sign-in runs in Terminal (it's interactive).
 
 At launch DevDeck loads Hatch data in the background with read-only calls: one `hatch status` per ticket in My work, then the squad lines they mention, your account, and staging targets (cached for a day). After that, a page reloads its data when opened only if it's more than 10 minutes old; **Refresh** reloads it now. Anything that changes shared state goes through a sheet: squad-merge, sync, PR and release-merge need a passing dry run first (release-merge also needs the branch name typed); deploy and instance-on show the exact command. Confirmed commands run as jobs: a tab in the bottom log, a "Running" sidebar section, and a notification when they end. Deploy and instance-on can be left with Stop Waiting (Jenkins carries on); merges can't be cancelled midway.
 
 Not available from hatch, so not shown: who/what is on a staging target and whether it's on, Jenkins stage progress, approval counts, replying to review threads, Hawk sign-off, translations.
+
+### Bugs and your plate
+
+- **Bug pool**: every bug in the desk snapshot (backlog bugs plus the ones with test records), in a table with priority, area, Jira status, age, effort, fix state, PRs and plate stage. Saved views: All, Quick wins, Urgent, Stale > 6 months, Waiting on others. Group, sort, search, hide what's already on your plate.
+- **Triage** (select one or more rows): effort (or press E / M / H; D marks the selection as duplicates), area, setup, note, waiting on, duplicate of. These are your own edits and win over the snapshot.
+- **Add to plate** (⌘P or the inspector button): pick the release you're aiming at. Each release shows its countdown and how many items you already have there; more than your usual number (Settings) shows a warning.
+- **My plate**: a board (Picked → Reproducing → Fixing → In review → In squad → On staging → In release), one row per release, or a list: a table of every open item you can sort by any column (click a header; double-click a row to open it). **Search** filters both by key, title, area, notes, next step, release or branch. Drag a card to another column to change its stage, or to another release's row to retarget it. Items move forward by themselves when `hatch status` shows a branch, PR, squad merge, deploy or release merge, unless you set the stage yourself (the card then says what the signals say). Untracked work lists Hatch tickets that aren't on the plate.
+- **Ticket page** (the same page from the plate, the pool and My work): stage and release, full pipeline, next step with its action (Start working, Push & open PR), repro, setup checklist, test-case table (✓ / ✗), notes, links (VS Code, Ask Claude in the worktree, Finder, Jira), release gate, then Hatch's repositories, worktrees, Flock, gates, review threads and deployments. The ⋯ menu has Block, Drop, Comment draft (impact area, PR, problem, fix and test cases, to copy into Jira) and Mark shipped. A ticket that isn't on the plate shows Add to Plate; one Hatch doesn't track yet shows Load from Hatch.
+- **Start working** runs `hatch start KEY -r … [--use-workspace --yes]` after a confirm sheet that checks the chosen checkout is clean and not on another ticket's branch. It can open VS Code and start Claude in Terminal afterwards.
+- **Done this month**: what you shipped in the last 30 days, with release, effort and cycle time.
+
+The plate lives in `~/Library/Application Support/DevDeck/plate.json`; DevDeck never writes the desk snapshot.
+
+Ticket keys, branch names, SHAs, release names and error codes can be selected, and right-click › Copy copies them. Plate cards and rows have Copy Key / Copy Branch / Copy Worktree Path in their menus.
+
+### Home
+
+- **Today**: next cutoff (and how many plate items aren't in it yet), your plate by cutoff, tickets waiting on you (Flock findings, failed deploys, docs gate), stack health, jobs, your todos.
+- **Notifications**: jobs that finished or failed, and a warning 3 h before a cutoff while plate items aimed at it aren't tracked in it. Both can be turned off here or in Settings.
+- **⌘K** finds any page, ticket, release or service, and runs service commands by name (commands that ask first open their page instead).
+
+### Desk section
+
+The Desk area of the sidebar is a read-only mirror of a personal Cutoff Desk (a release/work tracker kept outside this repo):
+
+- **Releases**: upcoming release branches with a countdown to each merge cutoff, and the tickets in each with their PRs, Jira status and release-gate checks (hover for the list). Click a release (or pick it in the sidebar) for its own page: gate per ticket and your plate items aimed at it.
+- **Work**: work items with their notes, tickets (Jira status, fix state, test effort) and todos. Lists over 8 tickets start collapsed.
+- **Todos**: grouped by work item; filter by status, owner, work item.
+
+Every list (Bug pool, My plate list, Backlog, Todos, My work, Workspaces, Done this month) is the same table: search on the right of the filter bar, click a header to sort (up to 3 keys, numbered; kept between launches; Reset returns to the default), double-click or Return opens a row, right-click for actions, and a count and sort summary along the bottom.
+- **Backlog**: open Jira tickets in lanes (In progress, Review & QA, To do, Waiting / deferred).
+
+Every list has a **Filter** menu that adds removable "field is value" pills (Difficulty, Type, Priority, Lane, Jira status, Fix state, Area, …), plus quick difficulty toggles with counts on Backlog and Bugs. Filters are remembered per page. Click a row to open the ticket in Jira.
+
+DevDeck can't reach the desk itself, so it reads a snapshot, `~/.config/devdeck/cutoff-desk.json`, and reloads it whenever the file changes. Without the file the pages explain how to get one. To change anything, edit the desk; DevDeck never writes the file.
 
 ### Playwright actions
 
@@ -520,6 +553,17 @@ Sources/DevDeck/
   HatchStore.swift       runs hatch, lazy per-page loading, jobs
   HatchViews.swift       Hatch pages (My work, ticket, squad lines, staging, workspaces, account)
   HatchSheets.swift      confirm sheets with dry runs (PR, squad-merge, sync, deploy, release)
+  Components.swift       Shared v2 components (tags, pipeline strip, filter bar, cards, confirm sheet…)
+  ComponentsGallery.swift Hidden debug:components page showing them all
+  DeskViews.swift        Desk pages (releases, work, todos, backlog) from ~/.config/devdeck/cutoff-desk.json
+  AreaPages.swift        Home pages (Today, Jobs), job strip, ⌘R page refresh
+  PlateStore.swift       plate.json (plate entries + triage), stage signals, the bug pool
+  BugsViews.swift        Bug pool, triage inspector, Add to plate, My plate board/list, Done this month
+  PlateItemView.swift    one plate item and its sheets (Start working, release, drop/block, comment draft)
+  ReleasePage.swift      per-release page
+  CommandPalette.swift   ⌘K
+  Notifier.swift         notifications + Home › Notifications
+  SettingsView.swift     Settings window
 actions/                 one folder per action; _tmux/svc.sh and _aws/fetch-keys.sh are shared helpers
 scripts/build-app.sh     .app bundling
 docs/hatch-ui.md         Hatch CLI inventory and UI design notes
@@ -527,3 +571,11 @@ docs/verifying-changes.md  how to check a change (build, screenshots, fake actio
 CLAUDE.md                developer notes and rules (loaded by Claude Code)
 Brewfile                 tools for a new Mac
 ```
+
+## Navigation and small helpers
+
+- **Back / Forward**: toolbar arrows or ⌘[ / ⌘]. Nested pages (a plate item, a Hatch ticket) also have a "‹ My plate" / "‹ My work" link at the top.
+- **Releases**: the Releases sidebar lists Upcoming, Later and Shipped releases; the page shows only the release you pick (opens on the next cutoff).
+- **Bug pool sorting**: click a column header to sort by it. The earlier keys stay as tie-breakers (up to 3), and each sorted header shows its place and direction, e.g. `Effort 1↑`, `Pri 2↑`. Reset in the footer.
+- **Flock**: the ticket page links to the Flock review for each open PR that has one.
+- **Git status**: each service card on a checkout page shows the checkout's state (`clean`, `3 changed`, `↑2`, `↓1`, conflicts). Click it for the full `git status` output. Read-only: it runs `git --no-optional-locks status` every 30 s while visible.

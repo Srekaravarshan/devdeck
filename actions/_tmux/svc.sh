@@ -20,7 +20,16 @@ set -uo pipefail
 
 SESSION="${SVC_SESSION:-ss}"
 LOG_DIR="${SVC_LOG_DIR:-$HOME/.cache/devdeck/logs}"
+_custom_tmux=${TMUX_BIN:+1}
 TMUX_BIN="${TMUX_BIN:-$(command -v tmux || echo /opt/homebrew/bin/tmux)}"
+# The tmux server runs as its own launchd agent instead of as a child of whoever first ran this
+# script (usually DevDeck), so quitting or crashing DevDeck can never take the services with it.
+# A custom TMUX_BIN (tests) skips the agent unless SVC_TMUX_AGENT_LABEL names a separate one;
+# SVC_TMUX_AGENT=0 turns it off.
+if [[ -n "${SVC_TMUX_AGENT_LABEL:-}" ]]; then AGENT_LABEL=$SVC_TMUX_AGENT_LABEL
+elif [[ -z "$_custom_tmux" && "${SVC_TMUX_AGENT:-1}" != 0 ]]; then AGENT_LABEL=local.devdeck.tmux
+else AGENT_LABEL=""; fi
+AGENT_DIR="${SVC_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
 SELF="${0:A}"
 mkdir -p "$LOG_DIR"
 
@@ -37,9 +46,44 @@ is_running() {
   case "$(fg_cmd "$1")" in zsh|-zsh|bash|-bash|sh|fish|"") return 1 ;; *) return 0 ;; esac
 }
 
+# Start the tmux server through launchd (see AGENT_LABEL) if none is running. `tmux -D` keeps the
+# server in the foreground for launchd and turns exit-empty off, so it idles with no sessions.
+ensure_server() {
+  [[ -n "$AGENT_LABEL" ]] || return 0
+  t ls >/dev/null 2>&1 && return 0
+  local plist="$AGENT_DIR/$AGENT_LABEL.plist" domain="gui/$(id -u)"
+  mkdir -p "$AGENT_DIR"
+  cat > "$plist.tmp" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$AGENT_LABEL</string>
+  <key>ProgramArguments</key><array><string>$TMUX_BIN</string><string>-D</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>LANG</key><string>${LANG:-C.UTF-8}</string>
+    <key>SHELL</key><string>${SHELL:-/bin/zsh}</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>10240</integer></dict>
+  <key>StandardErrorPath</key><string>$LOG_DIR/tmux-agent.log</string>
+</dict>
+</plist>
+PLIST
+  mv "$plist.tmp" "$plist"
+  launchctl bootout "$domain/$AGENT_LABEL" 2>/dev/null
+  launchctl bootstrap "$domain" "$plist" 2>/dev/null || launchctl kickstart "$domain/$AGENT_LABEL" 2>/dev/null
+  for _ in {1..40}; do t ls >/dev/null 2>&1 && return 0; sleep 0.25; done
+  echo "tmux launchd agent $AGENT_LABEL didn't start (see $LOG_DIR/tmux-agent.log); starting tmux directly" >&2
+}
+
 ensure_window() {
   local name=$1 dir=$2
   has_window "$name" && return 0
+  ensure_server
   # Two starts at once (e.g. a double click) can both see no session: if the other one
   # created it first, new-session fails with "duplicate session" and we add a window instead.
   if ! { ! has_session && t new-session -d -s "$SESSION" -n "$name" -c "$dir" -x 220 -y 50 2>/dev/null; }; then

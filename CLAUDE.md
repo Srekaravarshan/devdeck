@@ -26,8 +26,9 @@ DEVDECK_SNAPSHOT=/tmp/shot.png DEVDECK_SNAPSHOT_SELECT=<sidebar id> DEVDECK_SNAP
 
 - The stderr line `snapshot: ["<window title> WxH …"` names the captured page. If the first entry is `Item-0 35x33` and no PNG appears, the main window didn't open: you forgot `-ApplePersistenceIgnoreState YES` (the app restores the user's closed window state).
 - The **sidebar renders blank** in snapshots. Check sidebar logic through the Overview or detail pages, or ask the user to look.
-- Sidebar ids: `__overview`, a view id from `actions/views.json` (`appv1`, `appv1-wt2`, `eui-wt1`, …), a standalone action folder name (`org-stack`), `hatch:home`, `hatch:squad`, `hatch:staging`, `hatch:workspaces`, `hatch:account`, `hatch:ticket:SSE-123`.
+- Sidebar ids: `__overview`, a view id from `actions/views.json` (`appv1`, `appv1-wt2`, `eui-wt1`, …), a standalone action folder name (`org-stack`), `hatch:home`, `hatch:squad`, `hatch:staging`, `hatch:workspaces`, `hatch:account`, `hatch:ticket:SSE-123`, `desk:releases`, `desk:work`, `desk:todos`, `desk:backlog`, `desk:bugs`.
 - `DEVDECK_SNAPSHOT_RUN=<action id>/<command id>` triggers a command 3 s after launch. Action ids inside a view are `<view id>/<folder>`, e.g. `appv1/svc-app-server`.
+- `DEVDECK_SNAPSHOT_APPEARANCE=light|dark` forces the look for the shot. `DEVDECK_SNAPSHOT_SELECT=debug:components` opens the hidden component sheet (`ComponentsGallery.swift`); `DEVDECK_GALLERY_SKIP=<n>` hides its first n sections so later ones fit in one shot.
 - `DEVDECK_ACTIONS_DIR=<dir>` replaces the whole actions folder. Use it with a scratch folder of fake actions to test start/stop, status and logs **without touching real services** (step by step in [docs/verifying-changes.md](docs/verifying-changes.md)).
 - Hatch pages make real (read-only) `hatch` calls when opened; allow ~10 s delay for `status`.
 
@@ -61,7 +62,7 @@ ActionModel           action.json (ActionManifest/CommandSpec) and views.json (V
 ActionStore           @MainActor ObservableObject: actions, views, runs, probes, pending, log tabs,
                       triggers, status probes, hotkeys. Owns `hatch: HatchStore`
   CommandRun          one command execution: state, lines (batched via LogInbox), handle
-Views / Sidebar       main split view, detail routing, menu bar panel, sidebar sections
+Views / Sidebar       main split view, detail routing, menu bar panel, icon rail + per-area sidebar list
 OverviewView          Overview page (needs attention, all services, tasks, tools)
 CheckoutView          a view's page: ServiceRow (status pill, ActionBar, branch label, folder button)
 LogPane               tabbed log (per service + per task), hidden by default
@@ -99,17 +100,48 @@ Services can print thousands of lines a second (app-server prints a Redis error 
 - Flock: `flock start KEY [--repo r]` and `flock recheck KEY [--repo r]` spend reviews → confirm alert (`FlockAsk`). `flock recheck --pr owner/repo#N` is free (re-evaluates the check). `PullRequest.flockBehindHead` (reviewed_sha ≠ head_sha) drives the "new commits since review" warning and the pipeline's "Re-verify Flock" next step.
 - `docs/hatch-ui.md` is the inventory of hatch commands and what the UI covers or deliberately leaves out.
 
+### v2 design system (`Theme.swift`, `Components.swift`)
+
+The redesign (Claude Design canvas "DevDeck redesign", page *DevDeck v2*; plan in `docs/redesign-build-plan.md`) is built from shared tokens and components. Use them for new UI instead of one-off styling:
+- Tokens: `Theme.page/side/code/menu/sep/sep2/hover/sel/seg/accent/accentInk/accentBg/green/orange/blue/grey`, `Space`, `Radius`, `Metric`, `Font.ds*`.
+- Components: `StateGlyph` (the five status shapes), `DSButtonStyle` (`.dsPrimary/.dsSecondary/.dsPlain`), `TagPill`, `JiraPill`, `PriorityMark`, `EffortMeter`, `FixStatePill`, `PRPill`, `RepoPill`, `PlateStage`/`PlateStagePill`, `PipelineStrip`, `FilterChip`, `ToggleChip`, `ValueMenu`, `FilterBarShell`, `ReleaseHeader`, `KanbanCard`, `ConfirmSheet` (+ `GateItem`), `JobTile`, `ErrorBanner`, `EmptyStateView`, `FreshnessLabel`, `DSCard`, `FlowRow`.
+- **Every list page is a `DataTable`** (`DataTable.swift`): Bug pool, My plate (List), Backlog, Todos, My work, Workspaces, Done this month. The page passes rows (after its own filters), a `@TableColumnBuilder` columns function taking a `SortHeader` (numbered sort headers), `SortKey`s, a default sort and its `@AppStorage` key, search text, menus, and optional grouping (native table sections), side panel and empty state. The shell owns search, the 3-key sort, the footer count, Reset and no-match states. Put the columns in their own function: inline, the type checker gives up. `DEVDECK_SNAPSHOT_SEARCH=<text>` seeds the search for screenshots. Small tables inside detail pages (ticket repositories, squad detail, account) stay on `HatchTable`.
+- **One ticket page**: `bugs:item:KEY` and `hatch:ticket:KEY` both render `TicketView` (HatchViews.swift), which embeds `PlatePanel` (PlateItemView.swift; the plate header, next step, repro, test cases, notes, setup, links, release gate, or an Add to Plate strip) above Hatch's sections. Both prefixes belong to the Work area, so the sidebar doesn't change when a ticket opens.
+- Check visual changes against `debug:components` in light and dark.
+
+### Bugs, plate, Home (`PlateStore.swift`, `BugsViews.swift`, `PlateItemView.swift`, `AreaPages.swift`)
+
+- `PlateStore.shared` owns `~/Library/Application Support/DevDeck/plate.json` (`PlateEntry` list + `TriageEdit` per key + capacity), saved atomically on every edit and watched for outside changes (its own saves are ignored for 1 s). `DEVDECK_PLATE_FILE` points it at a test file: use that for screenshots, never the real one.
+- The pool is `DeskStore.pool(triage:)`: snapshot backlog bugs + `testing` keys, with local triage winning. Plate stages advance from `StageSignal.suggested` (hatch status) only forward and only when `stageOverride` is false; `applySignals` runs when hatch tickets change, never on a timer.
+- Page ids: `bugs:plate`, `bugs:done`, `bugs:item:<KEY>`, `desk:release:<id>`, `home:today|jobs|notifications`. `desk:bugs` is now `BugPoolView`.
+- Mutating hatch commands only run from a confirm sheet the user confirms (Start working → `hatch start`). Never run them while testing; check the sheet in a screenshot instead.
+- **All detail-pane text is selectable**: `MainView` sets `.textSelection(.enabled)` on the detail column (not the sidebar). Selectable text swallows clicks, so every tap-to-open row adds `.textSelection(.disabled)` before its `.onTapGesture`; do the same for new clickable rows and give their identifiers `.copyMenu`.
+- `.copyable(value)` (Components.swift) makes keys, branches, SHAs and codes selectable with a right-click Copy. Use it for any new identifier text. Inside rows that have their own context menu, add Copy items to that menu instead.
+- ⌘R = `ActionStore.refreshCurrentPage()` (read-only reloads), ⌥⌘R = reload actions, ⌘K = `CommandPalette`, ⌘P = add selected pool bugs to the plate.
+- `DEVDECK_SNAPSHOT_SHEET=git` (on a checkout page) opens the first git-status dialog.
+- `DEVDECK_SNAPSHOT_SHEET=start|drop|block|pr|comment` (on a `bugs:item:` page) or `add` (on `desk:bugs`) opens that sheet for a screenshot; it never confirms it.
+- `plate.json` that fails to decode is copied to `plate.json.bad` and DevDeck stops saving until it reads cleanly again.
+- `Notifier` uses `UNUserNotificationCenter` inside the .app and falls back to osascript under `swift run`; it posts nothing during snapshots.
+
+### Desk section (`DeskViews.swift`)
+
+- Read-only pages over `~/.config/devdeck/cutoff-desk.json` (schema: `DeskSnapshot`, all optional). `DeskStore.shared` loads it once and watches the folder with a `DispatchSource` (no polling, no network). Never write the file from the app.
+- Sidebar ids `desk:releases|work|todos|backlog|bugs`; routed by prefix in `Views.swift` → `DeskDetail`.
+- Filters: `FilterDim<T>` + `DeskFilterBar` (Filter menu, "field is value" pills, optional quick difficulty toggles). Each page keeps its filters in `@AppStorage("deskFilters.<page>")` as JSON. Add a dimension by appending a `FilterDim` to the page's `dims`.
+- Public repo: Jira / GitHub links come from the snapshot's `url` fields; don't hard-code internal hosts in code.
+- Snapshot test: `DEVDECK_SNAPSHOT_SELECT=desk:backlog` etc. Seed filters with `defaults write local.devdeck deskFilters.bugs -string '{"effort":["E"]}'` and delete the key afterwards.
+
 ### tmux services (`actions/_tmux/svc.sh`)
 
 - Session `ss` (`SVC_SESSION`), one window per service (`SVC_NAME` in `service.env`), command typed into an interactive zsh so `.nvmrc` applies, output mirrored with `pipe-pane` to `~/.cache/devdeck/logs/<name>.log`.
 - `start` always follows the log (`exec tail`); only `start-all` passes `nofollow`. Starts are serialized per service with a `mkdir` lock (released before `exec`), and window creation tolerates a session created concurrently ("duplicate session").
 - Running = the pane's foreground command isn't a bare shell.
+- **The tmux server is a launchd agent** (`local.devdeck.tmux`, plist in `~/Library/LaunchAgents`, `tmux -D`), written and bootstrapped by `ensure_server` the first time no server is running. A server first started from DevDeck died whenever DevDeck quit (cause unknown; not reproducible with a test copy), so it must not be DevDeck's child. A custom `TMUX_BIN` (tests) skips the agent unless `SVC_TMUX_AGENT_LABEL` names a separate one (with `SVC_LAUNCH_AGENTS_DIR`); `SVC_TMUX_AGENT=0` disables it. Never test with the real label.
 
 ## SwiftUI/AppKit gotchas found the hard way
 
-- **Sidebar selection jumps** when rows change (NSTableView keeps the selected index). `Sidebar.swift` uses a mapped binding that only accepts changes when `NSApp.currentEvent` is a mouse/key event, and maps ticket pages to `hatch:home`. Don't add rows that appear/disappear above the selection without testing this.
+- **Sidebar = icon rail + area list, no `List`.** `SidebarRail` (home / services / work / hatch; every `bugs:*`, `desk:*` and `hatch:ticket*` page lives under Work, so opening a ticket from anywhere never swaps the sidebar; Hatch has only `hatch:squad|staging|workspaces|account`) is derived from `selectedActionID` (`SidebarRail.of`), never stored. Page ids keep their old prefixes (`__overview`, `hatch:*`, `desk:*`, plus `home:*` / `bugs:*` in `AreaPages.swift`); Rows are plain `AreaRow`s on `Theme.side` (taps set the selection), so the old NSTableView selection-jump problem is gone. A `ScrollView` in the sidebar column doesn't draw into debug snapshots, so `SidebarScroll` drops it when `DEVDECK_SNAPSHOT` is set. New pages: add the id to `SidebarRail.of`, the area list and `pages(in:)` (⌥⌘1…9).
 - **ControlGroup segments draw only SF Symbols or plain text** — a `ProgressView` label doesn't render (show progress on the status pill), and a `Label`'s symbol shows even with `.labelStyle(.titleOnly)`, so text segments need a bare `Text`. Row buttons: start/stop/restart are icons, every other command shows its title (`ActionBar.symbolOnly`).
-- **All detail-pane text is selectable**: `MainView` sets `.textSelection(.enabled)` on the detail column (not the sidebar). Selectable text swallows clicks, so every tap-to-open row adds `.textSelection(.disabled)` before its `.onTapGesture`; do the same for new clickable rows.
 - `Text("#\(n)")` formats numbers with grouping (`#5,589`); use `Text(verbatim:)` for ids, PR numbers, shas.
 - Tooltips don't show on disabled controls: use `.tooltip(_:disabled:)` from Views.swift, **except inside a ControlGroup**, where its overlay renders as an extra blank segment (use `.help` + `.disabled` there).
 - `IconButton` uses `.buttonStyle(.accessoryBarAction)` for native hover/pressed feedback; prefer native styles over custom ones.

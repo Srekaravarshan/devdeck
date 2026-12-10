@@ -1,49 +1,395 @@
 import AppKit
 import SwiftUI
 
-/// Overview, then checkouts under their group heading (app-v1 › main / worktree2), then standalone
-/// actions under theirs (Services, Tools).
+/// The four areas on the rail (⌘1…⌘4). Each owns a set of page ids; ids keep their old prefixes
+/// (`__overview`, `hatch:*`, `desk:*`) so stored filters, snapshots and links keep working.
+enum SidebarRail: String, CaseIterable, Identifiable {
+    case home, services, work, hatch
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .services: "Services"
+        case .work: "Work"
+        case .hatch: "Hatch"
+        }
+    }
+
+    /// Area-list heading.
+    var heading: String {
+        switch self {
+        default: title.uppercased()
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .home: "house"
+        case .services: "server.rack"
+        case .work: "arrow.triangle.branch"
+        case .hatch: "shippingbox"
+        }
+    }
+
+    /// Page shown the first time the area is opened.
+    @MainActor var home: String {
+        switch self {
+        case .home: AreaNav.today
+        case .services: ActionStore.overviewID
+        case .work: AreaNav.plate
+        case .hatch: HatchNav.squad
+        }
+    }
+
+    /// The area a page belongs to.
+    static func of(_ id: String?) -> SidebarRail {
+        guard let id else { return .services }
+        if id.hasPrefix(AreaNav.homePrefix) { return .home }
+        // Hatch: the CLI's tools that aren't about one ticket.
+        if [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account].contains(id) { return .hatch }
+        // Work holds everything about tickets in one list: bugs and the plate, Hatch tickets, releases and
+        // the desk (work items, todos). One area, so opening a ticket from anywhere never swaps the sidebar.
+        if id.hasPrefix(AreaNav.bugsPrefix) || id.hasPrefix(HatchNav.prefix) || id.hasPrefix(DeskNav.prefix) { return .work }
+        return .services
+    }
+}
+
+/// One sidebar column (248 pt, as today): the 52 pt icon rail, then the list of the chosen area's pages.
+/// Rows are plain buttons on a solid background rather than a List, so nothing moves the selection
+/// by itself and debug snapshots can draw it.
 struct SidebarView: View {
     @EnvironmentObject private var store: ActionStore
+    /// Last page opened in each area, so switching back returns to it.
+    @State private var lastPage: [SidebarRail: String] = [:]
 
     var body: some View {
-        // A ticket page has no sidebar row: show "My work" selected, or the List moves the selection itself.
-        let selection = Binding<String?>(
-            get: { store.selectedActionID.flatMap { HatchNav.ticketKey($0) != nil ? HatchNav.home : $0 } },
-            set: { newValue in
-                // The List also "selects" on its own when rows change around the selection (NSTableView
-                // keeps the row index). Only take changes that come from a click or a key press.
-                let type = NSApp.currentEvent?.type
-                guard [.leftMouseDown, .leftMouseUp, .keyDown, .rightMouseDown].contains(type) else { return }
-                if newValue != nil || store.selectedActionID.flatMap(HatchNav.ticketKey) == nil { store.selectedActionID = newValue }
-            })
-        List(selection: selection) {
-            OverviewRow().tag(ActionStore.overviewID)
-            let sections = store.sidebarSections
-            let toolsAt = sections.firstIndex { $0.title == "Tools" } ?? sections.count
-            ForEach(sections[..<toolsAt], id: \.title) { section(_: $0) }
-            HatchSidebarSection()   // between Services and Tools
-            ForEach(sections[toolsAt...], id: \.title) { section(_: $0) }
-            HatchRunningSection()
-            if !store.loadErrors.isEmpty {
-                Section("Problems") {
-                    ForEach(store.loadErrors) { ErrorRow(err: $0) }
+        let rail = SidebarRail.of(store.selectedActionID)
+        HStack(spacing: 0) {
+            SidebarRailView(current: rail) { open($0) }
+            Rectangle().fill(Theme.sep).frame(width: 1)
+            AreaList(rail: rail)
+                .id(rail)
+                .frame(maxWidth: .infinity)
+        }
+        .background(Theme.side)
+        .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 320)
+        .onChange(of: store.selectedActionID, initial: true) { _, id in
+            if let id { lastPage[SidebarRail.of(id)] = id }
+        }
+        .background(AreaShortcuts(open: open))
+    }
+
+    private func open(_ rail: SidebarRail) {
+        if rail == SidebarRail.of(store.selectedActionID) {
+            store.selectedActionID = rail.home   // clicking the current area again goes to its first page
+        } else {
+            store.selectedActionID = lastPage[rail] ?? rail.home
+        }
+    }
+}
+
+/// ⌘1…⌘4 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
+private struct AreaShortcuts: View {
+    @EnvironmentObject private var store: ActionStore
+    @EnvironmentObject private var hatch: HatchStore
+    let open: (SidebarRail) -> Void
+
+    var body: some View {
+        let pages = store.pages(in: SidebarRail.of(store.selectedActionID), hatch: hatch)
+        Group {
+            ForEach(Array(SidebarRail.allCases.enumerated()), id: \.element) { i, r in
+                Button("") { open(r) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+            }
+            ForEach(0..<min(pages.count, 9), id: \.self) { i in
+                Button("") { store.selectedActionID = pages[i] }
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: [.command, .option])
+            }
+        }
+        .opacity(0).allowsHitTesting(false)
+    }
+}
+
+/// The pages of one area, in list order.
+private struct AreaList: View {
+    @ObservedObject private var plate = PlateStore.shared
+    @ObservedObject private var notifier = Notifier.shared
+    @EnvironmentObject private var store: ActionStore
+    @EnvironmentObject private var hatch: HatchStore
+    @ObservedObject private var desk = DeskStore.shared
+    let rail: SidebarRail
+
+    var body: some View {
+        SidebarScroll {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(rail.heading)
+                    .font(.system(size: 11, weight: .semibold)).tracking(0.2).foregroundStyle(Theme.ink2)
+                    .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 4)
+                switch rail {
+                case .home: homeRows
+                case .services: serviceRows
+                case .work: workRows
+                case .hatch: hatchRows
+                }
+            }
+            .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 8)
+        }
+        .safeAreaInset(edge: .bottom) { SidebarFooter() }
+        .task { desk.start() }
+    }
+
+    // MARK: Home
+
+    @ViewBuilder private var homeRows: some View {
+        let running = store.runningJobCount
+        AreaRow(id: AreaNav.today, title: "Today", icon: "sun.max")
+        AreaRow(id: AreaNav.jobs, title: "Jobs", icon: "gearshape.2") { count(running) }
+        AreaRow(id: AreaNav.notifications, title: "Notifications", icon: "bell") { count(notifier.unread) }
+    }
+
+    // MARK: Services
+
+    @ViewBuilder private var serviceRows: some View {
+        AreaRow(id: ActionStore.overviewID, title: "Overview", icon: "square.grid.2x2") { OverviewCounts() }
+        ForEach(store.sidebarSections, id: \.title) { section in
+            SubHeading(title: section.title)
+            ForEach(section.items) { item in
+                switch item {
+                case .view(let view):
+                    AreaRow(id: view.id, title: view.shortTitle, icon: view.icon ?? "square.split.1x2") { ViewRowTrailing(view: view) }
+                case .action(let action):
+                    AreaRow(id: action.id, title: action.name, icon: action.manifest.icon ?? "terminal") { ActionRowTrailing(action: action) }
                 }
             }
         }
-        .navigationSplitViewColumnWidth(min: 220, ideal: 248, max: 300)
-        .modifier(SnapshotOpaqueBackground())
-        .safeAreaInset(edge: .bottom) { SidebarFooter() }
+        if !store.loadErrors.isEmpty {
+            SubHeading(title: "Problems")
+            ForEach(store.loadErrors) { ErrorRow(err: $0).padding(.horizontal, 8).padding(.vertical, 4) }
+        }
     }
 
-    private func section(_ section: SidebarSection) -> some View {
-        Section(section.title) {
-            ForEach(section.items) { item in
-                switch item {
-                case .view(let view): ViewRow(view: view).tag(view.id)
-                case .action(let action): ActionRow(action: action).tag(action.id)
+    // MARK: Bugs
+
+    @ViewBuilder private var bugRows: some View {
+        AreaRow(id: AreaNav.plate, title: "My plate", icon: "rectangle.split.3x1") { count(plate.open.count) }
+        AreaRow(id: DeskNav.bugs, title: "Bug pool", icon: "tray.and.arrow.down") { count(desk.pool(triage: plate.triage).count) }
+        AreaRow(id: DeskNav.backlog, title: "Backlog", icon: "tray.full") { count(desk.backlog.count) }
+        AreaRow(id: AreaNav.done, title: "Done this month", icon: "checkmark.circle")
+        if !plate.open.isEmpty {
+            SubHeading(title: "On my plate")
+            ForEach(plate.open.prefix(8)) { e in
+                AreaRow(id: AreaNav.item(e.key), title: e.key, icon: e.stage == .blocked ? "exclamationmark.triangle" : "circle.dashed") {
+                    Text(e.stage.label).font(.dsCaption).foregroundStyle(Theme.ink3)
+                }
+                .contextMenu {
+                    Button("Copy Key") { copy(e.key) }
+                    if let b = e.branch ?? hatch.tickets.first(where: { $0.key == e.key })?.branch { Button("Copy Branch") { copy(b) } }
                 }
             }
+        }
+    }
+
+    // MARK: Work
+
+    @ViewBuilder private var workRows: some View {
+        SubHeading(title: "Bugs & plate", first: true)
+        bugRows
+        SubHeading(title: "Tickets")
+        AreaRow(id: HatchNav.home, title: "My work", icon: "tray.full") { MyWorkTrailing() }
+        releaseRows
+    }
+
+    // MARK: Hatch
+
+    @ViewBuilder private var hatchRows: some View {
+        AreaRow(id: HatchNav.squad, title: "Squad lines", icon: "arrow.triangle.merge")
+        AreaRow(id: HatchNav.staging, title: "Staging", icon: "globe") {
+            if hatch.jobs.contains(where: { $0.state.isRunning && ["deploy", "instance-on"].contains($0.commandID) }) {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        AreaRow(id: HatchNav.workspaces, title: "Workspaces", icon: "folder") { count(hatch.clean?.workspaces?.count ?? 0) }
+        AreaRow(id: HatchNav.account, title: "Account", icon: "person.crop.circle") {
+            if hatch.updateAvailable || hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) {
+                StatusGlyph(kind: .partial, size: 7).help("A credential needs login, or hatch needs an update")
+            }
+        }
+    }
+
+    // MARK: Releases
+
+    @ViewBuilder private var releaseRows: some View {
+        let soon = desk.upcomingReleases.filter { ($0.cutoffDate ?? .distantFuture) < Date().addingTimeInterval(90 * 86_400) }
+        let later = desk.upcomingReleases.filter { !soon.map(\.id).contains($0.id) }
+        let past = desk.releases.filter { r in !desk.upcomingReleases.contains { $0.id == r.id } }
+            .sorted { ($0.cutoffDate ?? .distantPast) > ($1.cutoffDate ?? .distantPast) }
+        SubHeading(title: "Releases")
+        if soon.isEmpty { Text("No upcoming releases").font(.dsSmall).foregroundStyle(Theme.ink3).padding(.horizontal, 14).frame(height: 24) }
+        ForEach(soon) { r in releaseRow(r) }
+        if !later.isEmpty || !past.isEmpty {
+            AreaRow(id: DeskNav.releases, title: "All releases", icon: "list.bullet") { count(later.count + past.count) }
+        }
+        SubHeading(title: "Desk")
+        AreaRow(id: DeskNav.work, title: "Work items", icon: "square.stack.3d.up") { count(desk.work.filter { $0.status == "active" }.count) }
+        AreaRow(id: DeskNav.todos, title: "Todos", icon: "checklist") { count(desk.todos.filter { $0.status != "done" }.count) }
+    }
+
+    private func releaseRow(_ r: DeskRelease) -> some View {
+        AreaRow(id: DeskNav.release(r.id), title: (r.name ?? r.id).replacingOccurrences(of: "release/", with: ""), icon: "flag", mono: true) {
+            HStack(spacing: 6) {
+                let n = plate.count(in: r.id)
+                if n > 0 { Text(verbatim: "\(n)").font(.dsCaption).foregroundStyle(Theme.ink3).help("Plate items aimed here") }
+                if let c = r.cutoffDate, c > Date() {
+                    Text(ReleaseHeader.countdown(to: c)).font(.dsCaption)
+                        .foregroundStyle(c.timeIntervalSinceNow < 86_400 ? ReleaseHeader.urgency(c).ink : Theme.ink2)
+                }
+            }
+        }
+        .contextMenu { Button("Copy Release Name") { copy(r.name ?? r.id) } }
+    }
+
+    @ViewBuilder private func count(_ n: Int) -> some View {
+        if n > 0 { Text(verbatim: "\(n)").font(.dsCaption).monospacedDigit().foregroundStyle(Theme.ink2) }
+    }
+}
+
+/// A scroll view, except in debug snapshots: a ScrollView in the sidebar column doesn't draw into them.
+private struct SidebarScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        if ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] != nil {
+            content.frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView { content }   // system scroller, so it's clear the list scrolls
+        }
+    }
+}
+
+extension ActionStore {
+    /// Running jobs: Hatch jobs plus service commands that aren't log followers.
+    var runningJobCount: Int {
+        hatch.jobs.filter { $0.state.isRunning }.count
+            + runs.values.reduce(0) { $0 + $1.filter { $0.state.isRunning && !$0.isFollower }.count }
+    }
+
+    /// Page ids of an area in list order (for ⌥⌘1…9).
+    func pages(in rail: SidebarRail, hatch: HatchStore) -> [String] {
+        switch rail {
+        case .home: [AreaNav.today, AreaNav.jobs, AreaNav.notifications]
+        case .services: [ActionStore.overviewID] + sidebarOrder
+        case .work: [AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
+            + PlateStore.shared.open.prefix(8).map { AreaNav.item($0.key) } + [HatchNav.home]
+            + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
+        case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
+        }
+    }
+}
+
+/// A 28 pt page row: icon, title, trailing detail. Selected = tinted fill. Taps select the page;
+/// buttons inside the trailing detail (▶ / ■) keep working.
+private struct AreaRow<Trailing: View>: View {
+    @EnvironmentObject private var store: ActionStore
+    let id: String
+    let title: String
+    let icon: String
+    var mono = false
+    @ViewBuilder var trailing: Trailing
+    @State private var hover = false
+
+    var body: some View {
+        let selected = store.selectedActionID == id
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 13)).foregroundStyle(Theme.ink2).frame(width: 16)
+            Text(verbatim: title)
+                .font(mono ? .system(size: 12, design: .monospaced) : .system(size: 13, weight: selected ? .medium : .regular))
+                .foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            trailing
+        }
+        .padding(.horizontal, 8)
+        .frame(height: Metric.sidebarRow)
+        .background(selected ? Theme.sel : (hover ? Theme.hover : .clear), in: .rect(cornerRadius: Radius.tag))
+        .contentShape(Rectangle())
+        .onTapGesture { store.selectedActionID = id }
+        .onHover { hover = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { store.selectedActionID = id }
+    }
+}
+
+extension AreaRow where Trailing == EmptyView {
+    init(id: String, title: String, icon: String, mono: Bool = false) {
+        self.init(id: id, title: title, icon: icon, mono: mono) { EmptyView() }
+    }
+}
+
+private struct SubHeading: View {
+    let title: String
+    var first = false
+    var body: some View {
+        Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.ink2)
+            .padding(.horizontal, 8).padding(.top, first ? 4 : 12).padding(.bottom, 3)
+    }
+}
+
+private struct OverviewCounts: View {
+    @EnvironmentObject private var store: ActionStore
+    var body: some View {
+        let s = store.serviceSummary
+        HStack(spacing: 6) {
+            if s.running > 0 { HStack(spacing: 3) { StatusGlyph(kind: .running, size: 7); Text("\(s.running)") }.help("\(s.running) running") }
+            if s.attention > 0 { HStack(spacing: 3) { StatusGlyph(kind: .partial, size: 7); Text("\(s.attention)") }.help("\(s.attention) need attention") }
+        }
+        .font(.dsCaption).monospacedDigit().foregroundStyle(Theme.ink2)
+    }
+}
+
+/// A checkout's trailing detail: a glyph per service, one ▶ / ■ for all of them.
+private struct ViewRowTrailing: View {
+    @EnvironmentObject private var store: ActionStore
+    let view: ViewSpec
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(store.members(view)) { m in
+                StatusGlyph(kind: store.kind(m.id), size: 7).help("\(m.name): \(store.badgeTitle(m))")
+            }
+        }
+        ViewPlayButton(view: view)
+    }
+}
+
+private struct ActionRowTrailing: View {
+    @EnvironmentObject private var store: ActionStore
+    let action: ActionDef
+    var body: some View {
+        if action.manifest.status != nil {
+            if store.kind(action.id) == .partial, action.command("start") == nil {
+                // Tools report counts ("3 removable") rather than a state.
+                Text(store.probes[action.id]?.detail.components(separatedBy: " ").first ?? "")
+                    .font(.dsCaption).foregroundStyle(Theme.ink2)
+                    .padding(.horizontal, 5).frame(height: 16)
+                    .background(Theme.seg, in: .rect(cornerRadius: 8))
+                    .help(store.probes[action.id]?.detail ?? "")
+            } else {
+                StatusGlyph(kind: store.kind(action.id), size: 7).help(store.badgeTitle(action))
+            }
+        }
+        RowPlayButton(action: action)
+    }
+}
+
+private struct MyWorkTrailing: View {
+    @EnvironmentObject private var hatch: HatchStore
+    var body: some View {
+        let blocked = hatch.tickets.filter { HatchPipeline($0).blocker != nil }.count
+        if hatch.tickets.contains(where: { $0.loading }) { ProgressView().controlSize(.mini) }
+        else if blocked > 0 {
+            HStack(spacing: 3) { StatusGlyph(kind: .partial, size: 7); Text("\(blocked)") }
+                .font(.dsCaption).foregroundStyle(Theme.ink2).help("\(blocked) ticket(s) blocked")
+        } else if !hatch.tickets.isEmpty {
+            Text("\(hatch.tickets.count)").font(.dsCaption).foregroundStyle(Theme.ink2)
         }
     }
 }
@@ -79,52 +425,6 @@ extension ActionStore {
     var sidebarOrder: [String] { sidebarSections.flatMap { $0.items.map(\.id) } }
 }
 
-private struct OverviewRow: View {
-    @EnvironmentObject private var store: ActionStore
-
-    var body: some View {
-        let s = store.serviceSummary
-        HStack(spacing: 8) {
-            Image(systemName: "square.grid.2x2").frame(width: 18).foregroundStyle(Theme.ink2)
-            Text("Overview")
-            Spacer()
-            Group {
-                if s.running > 0 {
-                    HStack(spacing: 3) { StatusGlyph(kind: .running, size: 7); Text("\(s.running)") }
-                        .help("\(s.running) running")
-                }
-                if s.attention > 0 {
-                    HStack(spacing: 3) { StatusGlyph(kind: .partial, size: 7); Text("\(s.attention)") }
-                        .help("\(s.attention) need attention")
-                }
-            }
-            .font(.system(size: 11)).foregroundStyle(Theme.ink2)
-        }
-    }
-}
-
-/// A checkout (e.g. app-v1 › worktree2): a glyph per service, one ▶ / ■ for all of them.
-private struct ViewRow: View {
-    @EnvironmentObject private var store: ActionStore
-    let view: ViewSpec
-
-    var body: some View {
-        let members = store.members(view)
-        HStack(spacing: 7) {
-            Image(systemName: view.icon ?? "square.split.1x2").frame(width: 18).foregroundStyle(Theme.ink2)
-            Text(view.shortTitle).lineLimit(1)
-            Spacer(minLength: 4)
-            HStack(spacing: 3) {
-                ForEach(members) { m in
-                    StatusGlyph(kind: store.kind(m.id), size: 7)
-                        .help("\(m.name): \(store.badgeTitle(m))")
-                }
-            }
-            ViewPlayButton(view: view)
-        }
-    }
-}
-
 struct ViewPlayButton: View {
     @EnvironmentObject private var store: ActionStore
     let view: ViewSpec
@@ -142,32 +442,6 @@ struct ViewPlayButton: View {
                        disabled: !store.envReady || blocked != nil) {
                 allUp ? store.stopView(view) : store.startView(view)
             }
-        }
-    }
-}
-
-private struct ActionRow: View {
-    @EnvironmentObject private var store: ActionStore
-    let action: ActionDef
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: action.manifest.icon ?? "terminal").frame(width: 18).foregroundStyle(Theme.ink2)
-            Text(action.name).lineLimit(1)
-            Spacer(minLength: 4)
-            if action.manifest.status != nil {
-                if store.kind(action.id) == .partial, action.command("start") == nil {
-                    // Tools report counts ("3 removable") rather than a state.
-                    Text(store.probes[action.id]?.detail.components(separatedBy: " ").first ?? "")
-                        .font(.system(size: 11)).foregroundStyle(Theme.ink2)
-                        .padding(.horizontal, 5).frame(height: 16)
-                        .background(Theme.fill, in: .rect(cornerRadius: 8))
-                        .help(store.probes[action.id]?.detail ?? "")
-                } else {
-                    StatusGlyph(kind: store.kind(action.id), size: 7).help(store.badgeTitle(action))
-                }
-            }
-            RowPlayButton(action: action)
         }
     }
 }
@@ -206,24 +480,96 @@ struct ErrorRow: View {
     }
 }
 
+/// Global hotkey registration failures (shell loading moved into the page as a banner).
 struct SidebarFooter: View {
+    var body: some View {
+        let failures = HotKeyCenter.shared.failures
+        if !failures.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Divider()
+                ForEach(failures, id: \.self) { Text($0).foregroundStyle(Tag.orange.ink) }
+            }
+            .font(.dsCaption)
+            .padding(.horizontal, 12).padding(.bottom, 8)
+        }
+    }
+}
+
+/// The 52 pt icon column: one button per area (with a dot when something there needs a look),
+/// then the running-jobs count at the bottom.
+private struct SidebarRailView: View {
     @EnvironmentObject private var store: ActionStore
+    @EnvironmentObject private var hatch: HatchStore
+    @ObservedObject private var desk = DeskStore.shared
+    let current: SidebarRail
+    let select: (SidebarRail) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Divider()
-            HStack(spacing: 6) {
-                StatusGlyph(kind: store.envReady ? (ShellEnvironment.shared.captureError == nil ? .running : .partial) : .unknown, size: 7)
-                Text(store.envReady
-                     ? (ShellEnvironment.shared.captureError ?? "Login shell env loaded")
-                     : "Loading login shell env…")
-                    .lineLimit(2)
+        VStack(spacing: 2) {
+            ForEach(SidebarRail.allCases) { r in
+                RailButton(title: r.title, icon: r.icon, selected: r == current, badge: badge(r), help: "\(r.title) (⌘\(index(r)))") { select(r) }
             }
-            ForEach(HotKeyCenter.shared.failures, id: \.self) { msg in
-                Text(msg).foregroundStyle(Tag.orange.ink)
+            Spacer()
+            let jobs = store.runningJobCount
+            RailButton(title: jobs == 0 ? "Jobs" : plural(jobs, "job"), icon: jobs > 0 ? "gearshape.2.fill" : "gearshape.2",
+                       selected: store.selectedActionID == AreaNav.jobs, badge: nil, help: "Jobs", height: 40) {
+                store.selectedActionID = AreaNav.jobs
             }
         }
-        .font(.system(size: 11)).foregroundStyle(Theme.ink2)
-        .padding(.horizontal, 12).padding(.bottom, 8)
+        .padding(.top, 4).padding(.bottom, 8)
+        .frame(width: 52)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func index(_ r: SidebarRail) -> Int { (SidebarRail.allCases.firstIndex(of: r) ?? 0) + 1 }
+
+    /// Services: orange when something needs attention. Work: orange when a cutoff is under 24 h.
+    /// Hatch: red for a credential problem, orange while a job runs.
+    private func badge(_ r: SidebarRail) -> Color? {
+        switch r {
+        case .services: return store.serviceSummary.attention > 0 ? Theme.orange : nil
+        case .work:
+            return (desk.nextCutoff?.cutoffDate?.timeIntervalSinceNow ?? .infinity) < 86_400 ? Theme.orange : nil
+        case .hatch:
+            if hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) { return Theme.red }
+            return hatch.anyJobRunning ? Theme.orange : nil
+        case .home: return nil
+        }
+    }
+}
+
+private struct RailButton: View {
+    let title: String
+    let icon: String
+    let selected: Bool
+    let badge: Color?
+    let help: String
+    var height: CGFloat = 46
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 15))
+                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(selected ? Theme.ink : Theme.ink2)
+            .frame(width: 44, height: height)
+            .background(selected ? Theme.sel : (hovering ? Theme.hover : .clear), in: .rect(cornerRadius: Radius.card))
+            .overlay(alignment: .topTrailing) {
+                if let badge {
+                    Circle().fill(badge).frame(width: 7, height: 7)
+                        .overlay(Circle().strokeBorder(Theme.side, lineWidth: 2).padding(-2))
+                        .offset(x: -9, y: 5)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
