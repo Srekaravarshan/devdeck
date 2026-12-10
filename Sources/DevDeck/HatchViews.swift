@@ -522,6 +522,7 @@ private struct HatchTicketRow: View {
         .background(hovering ? Theme.fill.opacity(0.5) : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .textSelection(.disabled)   // selectable text would swallow the row's click
         .onTapGesture { store.selectedActionID = HatchNav.ticket(entry.key) }
         .contextMenu {
             Button("Refresh") { Task { await hatch.refreshTicket(entry.key) } }
@@ -931,6 +932,7 @@ private struct FindingRow: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .contentShape(Rectangle())
+        .textSelection(.disabled)   // selectable text would swallow the row's click
         .onTapGesture { open.toggle() }
     }
 }

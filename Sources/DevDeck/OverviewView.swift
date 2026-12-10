@@ -238,6 +238,7 @@ private struct ServiceTableRow: View {
         .background(hovering ? Theme.fill.opacity(0.5) : .clear)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .textSelection(.disabled)   // selectable text would swallow the row's click
         .onTapGesture { store.open(action) }
     }
 }

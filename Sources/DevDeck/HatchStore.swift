@@ -273,9 +273,11 @@ final class HatchStore: ObservableObject {
                 if let b = manifest.branch { branches[key] = branches[key] ?? b }
             }
         }
-        for path in Set(checkoutPaths) {
-            if let branch = GitInfo.branch(at: path), let key = HatchKey.find(branch) {
-                found[key, default: []].append(path)
+        // DevDeck's checkouts, plus every other git worktree of the same repos (e.g. ~/work/master-fixes/*).
+        for repo in Set(checkoutPaths) {
+            for wt in GitInfo.worktrees(of: repo) {
+                guard let branch = wt.branch, let key = HatchKey.find(branch) else { continue }
+                found[key, default: []].append(wt.path)
                 branches[key] = branches[key] ?? branch
             }
         }

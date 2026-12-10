@@ -516,17 +516,46 @@ private struct BranchLabelStyle: LabelStyle {
 /// Current branch of a checkout, read straight from .git (no git process): handles worktrees (`.git` file).
 enum GitInfo {
     static func branch(at repo: String) -> String? {
-        let fm = FileManager.default
+        guard let gitDir = gitDir(at: repo) else { return nil }
+        return headBranch(gitDir: gitDir)
+    }
+
+    /// Every checkout that shares `repo`'s git data: the main one and all `git worktree` folders,
+    /// with the branch each has checked out (nil when detached). Reads files only, no `git` process.
+    static func worktrees(of repo: String) -> [(path: String, branch: String?)] {
+        guard let gitDir = gitDir(at: repo) else { return [] }
+        // A worktree's git dir is <common>/worktrees/<name>; the main checkout's is <common>.
+        let common = (gitDir as NSString).deletingLastPathComponent.hasSuffix("/worktrees")
+            ? ((gitDir as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent : gitDir
+        var result: [(String, String?)] = []
+        if (common as NSString).lastPathComponent == ".git" {
+            result.append(((common as NSString).deletingLastPathComponent, headBranch(gitDir: common)))
+        }
+        let wtRoot = (common as NSString).appendingPathComponent("worktrees")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: wtRoot)) ?? [] {
+            let dir = (wtRoot as NSString).appendingPathComponent(name)
+            // `gitdir` holds the worktree's own .git file path; skip ones whose folder is gone.
+            guard let link = try? String(contentsOfFile: (dir as NSString).appendingPathComponent("gitdir"), encoding: .utf8) else { continue }
+            let path = (link.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).deletingLastPathComponent
+            guard FileManager.default.fileExists(atPath: path) else { continue }
+            result.append((path, headBranch(gitDir: dir)))
+        }
+        return result
+    }
+
+    /// The checkout's git dir: `.git` itself, or where a worktree's `.git` file ("gitdir: …") points.
+    private static func gitDir(at repo: String) -> String? {
         let dotGit = (repo as NSString).appendingPathComponent(".git")
         var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: dotGit, isDirectory: &isDir) else { return nil }
-        var gitDir = dotGit
-        if !isDir.boolValue {   // worktree / submodule: "gitdir: <path>"
-            guard let text = try? String(contentsOfFile: dotGit, encoding: .utf8),
-                  let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else { return nil }
-            let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
-            gitDir = path.hasPrefix("/") ? path : (repo as NSString).appendingPathComponent(path)
-        }
+        guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isDir) else { return nil }
+        if isDir.boolValue { return dotGit }
+        guard let text = try? String(contentsOfFile: dotGit, encoding: .utf8),
+              let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else { return nil }
+        let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        return path.hasPrefix("/") ? path : (repo as NSString).appendingPathComponent(path)
+    }
+
+    private static func headBranch(gitDir: String) -> String? {
         guard let head = try? String(contentsOfFile: (gitDir as NSString).appendingPathComponent("HEAD"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
         if head.hasPrefix("ref: refs/heads/") { return String(head.dropFirst("ref: refs/heads/".count)) }

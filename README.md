@@ -460,7 +460,7 @@ The **Hatch workspaces** item wraps `hatch clean`. It removes Hatch workspaces u
 
 A sidebar section between Services and Tools that drives the `hatch` CLI (always `--json`; see `docs/hatch-ui.md`).
 
-- **My work**: tickets found in `~/work` manifests, the branch each DevDeck checkout is on, and ones added with **+**. Each row shows the Branch → PR → Review → Squad → Staging → Release pipeline from `hatch status`, and its blocker or next step.
+- **My work**: tickets found in `~/work` manifests, the branch checked out in each DevDeck checkout or any other git worktree of the same repos (such as `~/work/master-fixes/*`), and ones added with **Add Ticket**. A branch that isn't checked out anywhere isn't found; add its ticket by hand. Page text can be selected and copied (clickable rows have right-click Copy on their keys instead). Each row shows the Branch → PR → Review → Squad → Staging → Release pipeline from `hatch status`, and its blocker or next step.
 - **Ticket page**: repositories (branch, base, PR, Flock, docs), local folders, gates (Flock findings, docs, Hawk on demand), open review threads (read-only, on demand), deployments. A Flock panel per open PR shows its state, open findings, and whether there are new commits since the review; Start Review and Re-verify ask first because they spend a Flock review, and Refresh Check (free) re-evaluates the PR's check. Other actions: Push & Open PR (dry run first), Merge into Squad Line.
 - **Squad lines**: lines from your tickets' PRs plus ones you add; tickets, repositories, drift and merge history. Sync Master, Deploy, Release-merge and Merge Tickets each open a sheet.
 - **Staging**: `hatch deploy --targets`, grouped, with app links; Deploy and Turn On per target.

@@ -11,6 +11,8 @@ struct MainView: View {
             SidebarView()
         } detail: {
             detail
+                // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
+                .textSelection(.enabled)
         }
         .toolbar {
             ToolbarItemGroup {
