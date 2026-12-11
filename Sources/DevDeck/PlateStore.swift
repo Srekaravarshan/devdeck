@@ -155,6 +155,7 @@ final class PlateStore: ObservableObject {
     private var unreadable = false
     private var legacyReleases: [String: String] = [:]
     private var following = false
+    private var loaded = false   // followDesk must never add to (and save over) a plate it hasn't read
 
     static let fileURL: URL = {
         if let p = ProcessInfo.processInfo.environment["DEVDECK_PLATE_FILE"] { return URL(fileURLWithPath: p) }
@@ -200,12 +201,17 @@ final class PlateStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: Self.fileURL) else { entries = []; triage = [:]; error = nil; return }
+        guard let data = try? Data(contentsOf: Self.fileURL) else {
+            entries = []; triage = [:]; error = nil; loaded = true
+            if DeskStore.shared.snapshot != nil { followDesk(DeskStore.shared) }
+            return
+        }
         do {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
             let f = try dec.decode(PlateFile.self, from: data)
             entries = f.entries; triage = f.triage; capacity = f.capacity ?? 6; error = nil; unreadable = false
             legacyReleases = f.legacyReleases
+            loaded = true
             if DeskStore.shared.snapshot != nil { followDesk(DeskStore.shared) }
         } catch {
             unreadable = true
@@ -247,7 +253,7 @@ final class PlateStore: ObservableObject {
     /// entry (stage from the desk's status), open entries the user hasn't staged by hand move forward
     /// to that stage, and values from older plate files move to the desk once.
     func followDesk(_ desk: DeskStore) {
-        guard !following, !unreadable else { return }
+        guard loaded, !following, !unreadable else { return }
         following = true
         defer { following = false }
         var changed = false

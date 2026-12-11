@@ -211,13 +211,21 @@ enum DeskEdit {
     /// Info used when a ticket has to be created in a release or put back in the backlog.
     struct TicketInfo { var title: String?; var jiraStatus: String?; var url: String? }
 
-    /// Puts `keys` in release `target` (nil: in no release). An existing ticket record moves as is
-    /// (PRs, checks, notes kept); a key the desk has never tracked gets a new record from `info`.
-    /// A key taken out of every release goes back to the backlog if it isn't there already.
+    struct MissingRelease: Error, LocalizedError {
+        let id: String
+        var errorDescription: String? { "Release \(id) isn't in the desk file any more." }
+    }
+
+    /// Puts `keys` in release `target` (nil: in no release). Records move whole, so nothing is lost:
+    /// a release ticket keeps its PRs, checks, notes, status and branch; a backlog item moving into a
+    /// release leaves the backlog (the backlog is "not in a release") and takes its fields along; a key
+    /// taken out of every release goes back to the backlog with its whole record. A key the desk has
+    /// never seen gets a new record from `info`.
     static func moveTickets(_ data: Data, keys: [String], to target: String?, info: (String) -> TicketInfo, now: Date = Date()) throws -> Data {
         var root = try DeskJSON.parse(data)
         var releases = root["releases"]?.arrayValue ?? []
         var backlog = root["backlog"]?.arrayValue ?? []
+        if let target, !releases.contains(where: { $0["id"]?.stringValue == target }) { throw MissingRelease(id: target) }
         for key in keys {
             var record: DeskJSON?
             for r in releases.indices {
@@ -231,13 +239,12 @@ enum DeskEdit {
             if let target, let r = releases.firstIndex(where: { $0["id"]?.stringValue == target }) {
                 var tickets = releases[r]["tickets"]?.arrayValue ?? []
                 if !tickets.contains(where: { $0["key"]?.stringValue == key }) {
-                    tickets.append(record ?? newTicket(key, info(key), from: backlog.first { $0["key"]?.stringValue == key }))
+                    let fromBacklog = backlog.firstIndex { $0["key"]?.stringValue == key }.map { backlog.remove(at: $0) }
+                    tickets.append(record ?? fromBacklog ?? newTicket(key, info(key)))
                     releases[r]["tickets"] = .array(tickets)
                 }
             } else if target == nil, !backlog.contains(where: { $0["key"]?.stringValue == key }), let record {
-                var item = DeskJSON.object([("key", .string(key))])
-                for f in ["title", "jiraStatus", "url", "prs"] { if let v = record[f] { item[f] = v } }
-                backlog.append(item)
+                backlog.append(record)
             }
         }
         root["releases"] = .array(releases)
@@ -260,12 +267,11 @@ enum DeskEdit {
         return root.serialized()
     }
 
-    private static func newTicket(_ key: String, _ i: TicketInfo, from backlog: DeskJSON?) -> DeskJSON {
+    private static func newTicket(_ key: String, _ i: TicketInfo) -> DeskJSON {
         var t = DeskJSON.object([("key", .string(key))])
-        t["title"] = (backlog?["title"]) ?? i.title.map(DeskJSON.string)
-        t["jiraStatus"] = (backlog?["jiraStatus"]) ?? i.jiraStatus.map(DeskJSON.string)
-        t["url"] = (backlog?["url"]) ?? i.url.map(DeskJSON.string)
-        if let prs = backlog?["prs"] { t["prs"] = prs }
+        t["title"] = i.title.map(DeskJSON.string)
+        t["jiraStatus"] = i.jiraStatus.map(DeskJSON.string)
+        t["url"] = i.url.map(DeskJSON.string)
         return t
     }
 
