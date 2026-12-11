@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -46,21 +47,56 @@ final class TicketTitles: ObservableObject {
 @MainActor func ticketTitle(_ key: String) -> String { TicketTitles.shared.display(key) }
 
 /// A ticket as a label: title on top, key below in small muted mono. With no known title the key
-/// stands alone as the main text.
+/// stands alone as the main text. The key opens the ticket in Jira (desk link, else Settings' Jira base).
 struct TicketLabel: View {
     let key: String
     var title: String? = nil          // nil: resolve with `ticketTitle`
     var font: Font = .dsBody
     var lines = 1
+    var linksKey = true
     @ObservedObject private var titles = TicketTitles.shared
 
     var body: some View {
         let t = title ?? titles.display(key)
         VStack(alignment: .leading, spacing: 1) {
-            Text(t).font(font).foregroundStyle(Theme.ink).lineLimit(lines)
-            if t != key { Text(verbatim: key).font(.dsCaption.monospaced()).foregroundStyle(Theme.ink3).lineLimit(1) }
+            Text(t).font(font).foregroundStyle(Theme.ink).lineLimit(lines).help(t == key ? key : "\(t)\n\(key)")
+            if t != key {
+                if linksKey { JiraKeyLink(key: key) }
+                else { Text(verbatim: key).font(.dsCaption.monospaced()).foregroundStyle(Theme.ink3).lineLimit(1) }
+            }
         }
-        .help(t == key ? key : "\(t)\n\(key)")
+    }
+}
+
+/// The ticket's Jira link: the desk's `url`, else the Settings Jira base + key.
+@MainActor
+func ticketJiraURL(_ key: String) -> URL? {
+    DeskStore.shared.info(key).url.flatMap(URL.init(string:)) ?? jiraURL(key)
+}
+
+/// A ticket key that opens the ticket in Jira: muted mono text, pointing hand and accent underline on
+/// hover. A button, so a click on it never reaches the row (no select, no double-click open).
+struct JiraKeyLink: View {
+    let key: String
+    var font: Font = .dsCaption.monospaced()
+    @State private var hovering = false
+
+    var body: some View {
+        let url = ticketJiraURL(key)
+        Button { if let url { NSWorkspace.shared.open(url) } } label: {
+            Text(verbatim: key).font(font).lineLimit(1)
+                .foregroundStyle(hovering && url != nil ? Theme.accentInk : Theme.ink3)
+                .underline(hovering && url != nil)
+        }
+        .buttonStyle(.plain)
+        .disabled(url == nil)
+        .onHover { inside in
+            guard url != nil else { return }
+            hovering = inside
+            if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .help(url == nil ? "\(key) (set the Jira base URL in Settings to open it)" : "Open \(key) in Jira")
+        .contextMenu { Button("Copy Key") { copy(key) } }
     }
 }
 

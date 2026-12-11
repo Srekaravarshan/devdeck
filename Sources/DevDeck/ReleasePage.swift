@@ -99,16 +99,13 @@ struct ReleasePageView: View {
         .padding(.vertical, 3)
     }
 
+    /// Jira status per ticket, lined up with the titles in the Ticket column (the key itself links to Jira).
     private func jiraCell(_ r: ReleaseRowModel) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if r.tickets.count > 1 { Text(" ").font(.dsCaption) }   // lines up with the titles under "Fixed together"
             ForEach(r.tickets) { t in
-                HStack(spacing: 6) {
-                    Button { openURL(r.jiraURL(t)) } label: { Text("Jira ↗").font(.dsCaption).fixedSize() }
-                        .buttonStyle(.link).disabled(r.jiraURL(t) == nil).help(r.jiraURL(t) ?? "No Jira link")
-                    if let s = t.jiraStatus { JiraPill(status: s) }
-                }
-                .frame(height: 30, alignment: .leading)
+                Group { if let s = t.jiraStatus { JiraPill(status: s) } else { Text("—").foregroundStyle(Theme.ink3) } }
+                    .frame(height: 30, alignment: .leading)
             }
         }
     }
