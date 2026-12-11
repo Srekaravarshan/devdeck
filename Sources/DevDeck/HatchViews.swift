@@ -70,6 +70,27 @@ struct HatchPipeline {
         var title: String {
             ["Branch", "PR", "Review", "Squad", "Staging", "Release PR", "Announce", "Release Flock", "Release merge", "Shipped"][rawValue]
         }
+        /// What the step means, for the tooltip of a step with no live detail yet.
+        var meaning: String {
+            [
+                "Push the ticket's work branch (hatch start creates it)",
+                "Open the ticket PR into its squad line",
+                "Pass the squad-merge gates: CI, code-owner approval, Flock on the latest commit, Hawk, docs, manual cases",
+                "Merge the ticket into its squad line with hatch squad-merge",
+                "Deploy the squad line to staging (optional)",
+                "Open the squad line → release branch PR (hatch pr <line> --remote --destination release/<date>)",
+                "Post the release PR in the release channel with the template",
+                "Get Flock's approval on the release PR (hatch flock start <line> --repo …)",
+                "The release managers merge the release PR into the release branch",
+                "The release goes out with the ticket in it",
+            ][rawValue]
+        }
+    }
+
+    /// Hover text for a step: "Title — state", then the live detail, or what the step means.
+    func tooltip(_ step: Step) -> String {
+        let d = details[step.rawValue]
+        return "\(step.title) — \(PipelineView.label(states[step.rawValue]))\n" + (d.isEmpty ? step.meaning : d)
     }
     static let stepCount = Step.allCases.count
     /// `skipped`: Staging is optional, so once the line moves on without a deploy it doesn't block.
@@ -231,7 +252,8 @@ struct PipelineTimeline: View {
                     .padding(.trailing, 8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help("\(step.title): \(PipelineView.label(state))" + (pipeline.details[i].isEmpty ? "" : "\n" + pipeline.details[i]))
+                .contentShape(Rectangle())
+                .help(pipeline.tooltip(step))
             }
         }
         .padding(14)
@@ -267,7 +289,8 @@ struct PipelineView: View {
                         .padding(.trailing, 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help("\(step.title): \(Self.label(state))" + (pipeline.details[i].isEmpty ? "" : "\n" + pipeline.details[i]))
+                .contentShape(Rectangle())
+                .help(pipeline.tooltip(step))
             }
         }
     }

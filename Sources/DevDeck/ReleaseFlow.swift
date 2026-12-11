@@ -130,7 +130,7 @@ extension HatchPipeline {
             p.states[RP] = .done
             let first = ctx.releasePRs.first
             p.details[RP] = ctx.releasePRs.count > 1 ? "\(ctx.releasePRs.count) PRs → \(ctx.destination ?? "release")"
-                : first.map { "#\($0.num ?? "?") \($0.state ?? "") → \(ctx.destination ?? "release")" } ?? "Pasted link"
+                : first.map { "#\($0.num ?? "?") \($0.state ?? ""): \(ctx.line ?? "squad line") → \(ctx.destination ?? "release")" } ?? "Pasted link"
         } else {
             p.states[RP] = squadDone ? .current : .todo
             p.details[RP] = squadDone ? "Not opened" + (ctx.destination.map { " into \($0)" } ?? "") : ""
