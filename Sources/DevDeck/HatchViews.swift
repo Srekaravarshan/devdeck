@@ -50,6 +50,19 @@ extension ActionStore {
 // MARK: - Pipeline
 
 /// Where a ticket stands: Branch → PR → Review → Squad → Staging → Release, from `hatch status`.
+extension HatchStore {
+    /// For tickets fixed together (one PR or branch), the pipeline of the one furthest along: the
+    /// others usually have no branch of their own in Hatch, so their own pipeline would sit empty.
+    func sharedPipeline(_ keys: [String]) -> (key: String, pipeline: HatchPipeline)? {
+        keys.compactMap { k -> (String, HatchPipeline)? in
+            guard let e = ticket(k), e.status != nil else { return nil }
+            return (k, HatchPipeline(e))
+        }
+        .max { a, b in a.1.states.filter { $0 == .done }.count < b.1.states.filter { $0 == .done }.count }
+        .map { (key: $0.0, pipeline: $0.1) }
+    }
+}
+
 struct HatchPipeline {
     enum Step: Int, CaseIterable { case branch, pr, review, squad, staging, release
         var title: String { ["Branch", "PR", "Review", "Squad", "Staging", "Release"][rawValue] }
@@ -582,8 +595,11 @@ struct TicketView: View {
         let entry = hatch.ticket(key) ?? HatchStore.TicketEntry(key: key)
         let s = entry.status
         let branches = s?.currentBranches ?? []
-        let p = HatchPipeline(entry)
+        let together = DeskStore.shared.fixedTogether(with: key)
+        let shared = together.count > 1 ? hatch.sharedPipeline(together.map(\.key)) : nil
+        let p = shared?.pipeline ?? HatchPipeline(entry)
         let onPlate = plate.isOnPlate(key)
+        let hasPanel = plate.entry(key) != nil   // PlatePanel also draws for shipped / dropped entries
         let tracked = hatch.ticket(key) != nil
         HatchPage(title: key, error: entry.error) {
             VStack(alignment: .leading, spacing: 0) {
@@ -592,7 +608,7 @@ struct TicketView: View {
                     BackLink(title: "My work", parent: HatchNav.home)
                 }
                 .padding(.bottom, 8)
-                if !onPlate {   // the plate panel has its own header with these
+                if !hasPanel {   // the plate panel has its own header with these
                     HStack(spacing: 8) {
                         Text(verbatim: key).font(.dsMono).foregroundStyle(Theme.ink2).copyable(key)
                         if let st = s?.ticket?.status { JiraPill(status: st) }
@@ -602,8 +618,8 @@ struct TicketView: View {
                     Text(TicketTitles.shared.known(key) ?? (entry.loading ? "Loading…" : key)).font(.dsDocTitle).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
                 }
-                PlatePanel(key: key) { PipelineTimeline(pipeline: p) }
-                if !onPlate { PipelineTimeline(pipeline: p).padding(.bottom, 16) }
+                PlatePanel(key: key) { sharedTimeline(p, together: together, lead: shared?.key) }
+                if !hasPanel { sharedTimeline(p, together: together, lead: shared?.key).padding(.bottom, 16) }
                 if !tracked {
                     HStack(spacing: Space.m) {
                         Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.ink2)
@@ -739,7 +755,10 @@ struct TicketView: View {
             }
             .fixedSize()
         }
-        .task(id: key) { if hatch.ticket(key) != nil { await hatch.loadTicket(key) } }
+        .task(id: key) {
+            if hatch.ticket(key) != nil { await hatch.loadTicket(key) }
+            for t in DeskStore.shared.fixedTogether(with: key) where t.key != key && hatch.ticket(t.key) != nil { await hatch.loadTicket(t.key) }
+        }
         .sheet(isPresented: $prSheet) { PRSheet(key: key, sources: entry.sources) }
         .sheet(isPresented: $mergeSheet) { SquadMergeSheet(line: nil, preset: [key]) }
         .sheet(isPresented: $reviewMessage) { ReviewMessageSheet(key: key, status: s) }
@@ -755,6 +774,29 @@ struct TicketView: View {
         } message: { ask in
             Text(ask.message)
         }
+    }
+
+    /// The timeline, plus a line naming the other tickets when one PR fixes several.
+    @ViewBuilder private func sharedTimeline(_ p: HatchPipeline, together: [DeskReleaseTicket], lead: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if together.count > 1 {
+                HStack(spacing: 6) {
+                    Image(systemName: "link").foregroundStyle(Theme.ink3)
+                    Text(fixedTogetherText(together, lead: lead))
+                        .font(.dsSmall).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            PipelineTimeline(pipeline: p)
+        }
+    }
+
+    private func fixedTogetherText(_ together: [DeskReleaseTicket], lead: String?) -> String {
+        let others: [String] = together.filter { $0.key != key }.map { "\(ticketTitle($0.key)) (\($0.key))" }
+        let prs: [String] = Set(together.flatMap { $0.prs ?? [] }.compactMap { p -> String? in p.num.map { "\(p.repo ?? "")#\($0)" } }).sorted()
+        var text = "Fixed together with " + others.joined(separator: ", ")
+        if !prs.isEmpty { text += " in " + prs.joined(separator: ", ") }
+        if let lead, lead != key { text += ". Pipeline from \(lead)" }
+        return text + "."
     }
 
     /// Free: re-evaluates the hatch/flock-review check on one PR without spending a review.

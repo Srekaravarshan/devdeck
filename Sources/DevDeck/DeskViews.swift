@@ -250,6 +250,36 @@ final class DeskStore: ObservableObject {
         releases.first { $0.tickets?.contains { $0.key == key } ?? false }
     }
 
+    /// Tickets fixed together: release tickets that share a PR (repo + number) or a branch, joined
+    /// transitively, in the order given. One fix, one pipeline: pages show such a group as one.
+    func fixGroups(_ tickets: [DeskReleaseTicket]) -> [[DeskReleaseTicket]] {
+        func ids(_ t: DeskReleaseTicket) -> Set<String> {
+            var s = Set((t.prs ?? []).compactMap { p in p.num.map { "\(p.repo ?? "")#\($0)" } })
+            if let b = t.branch, !b.isEmpty { s.insert("branch:" + b) }
+            return s
+        }
+        var groups: [(ids: Set<String>, tickets: [DeskReleaseTicket])] = []
+        for t in tickets {
+            var mine = ids(t)
+            var members = [t]
+            var first: Int?
+            for i in groups.indices.reversed() where !groups[i].ids.isDisjoint(with: mine) {
+                mine.formUnion(groups[i].ids)
+                members = groups[i].tickets + members
+                groups.remove(at: i)
+                first = i
+            }
+            groups.insert((mine, members), at: first ?? groups.count)
+        }
+        return groups.map { g in tickets.filter { t in g.tickets.contains { $0.key == t.key } } }
+    }
+
+    /// The release tickets fixed together with `key` (itself included); just `key`'s ticket when alone.
+    func fixedTogether(with key: String) -> [DeskReleaseTicket] {
+        guard let r = release(of: key) else { return releaseTicket(key).map { [$0] } ?? [] }
+        return fixGroups(r.tickets ?? []).first { $0.contains { $0.key == key } } ?? []
+    }
+
     func releaseTicket(_ key: String) -> DeskReleaseTicket? {
         releases.lazy.compactMap { $0.tickets?.first { $0.key == key } }.first
     }

@@ -34,7 +34,10 @@ struct ReleasePageView: View {
                             Text("No tickets tracked in this release yet.").font(.dsSmall).foregroundStyle(Theme.ink2)
                         } else {
                             VStack(spacing: 0) {
-                                ForEach(tickets) { t in gateRow(t); Rectangle().fill(Theme.sep).frame(height: 1) }
+                                ForEach(desk.fixGroups(tickets), id: \.first!.key) { g in
+                                    if g.count == 1 { gateRow(g[0]) } else { groupRow(g) }
+                                    Rectangle().fill(Theme.sep).frame(height: 1)
+                                }
                             }
                             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Theme.sep))
                         }
@@ -97,13 +100,82 @@ struct ReleasePageView: View {
         .padding(.horizontal, Space.m).padding(.vertical, 8)
         .contentShape(Rectangle())
         .textSelection(.disabled)   // selectable text would swallow the row's click
-        .onTapGesture { store.selectedActionID = plate.isOnPlate(t.key) ? AreaNav.item(t.key) : HatchNav.ticket(t.key) }
+        .onTapGesture { open(t.key) }
     }
 
-    /// The Hatch pipeline for a ticket, once its status has loaded.
+    /// Tickets fixed in one PR (or branch) as one row: each title with its notes, one branch, one
+    /// pipeline (the furthest along among them), the PRs, checks merged by label, Jira statuses.
+    private func groupRow(_ g: [DeskReleaseTicket]) -> some View {
+        let prs = Array(Set(g.flatMap { $0.prs ?? [] })).sorted { "\($0.repo ?? "")#\($0.num ?? "")" < "\($1.repo ?? "")#\($1.num ?? "")" }
+        let prNames = prs.compactMap { p in p.num.map { "\(p.repo ?? "")#\($0)" } }
+        var checks: [DeskCheck] = []
+        for c in g.flatMap({ $0.checks ?? [] }) {
+            if let i = checks.firstIndex(where: { $0.label == c.label }) {
+                checks[i].ok = checks[i].ok == true && c.ok == true
+                if c.ok != true, let d = c.detail { checks[i].detail = d }
+            } else { checks.append(c) }
+        }
+        var jira: [String] = []
+        for st in g.compactMap(\.jiraStatus) where !jira.contains(st) { jira.append(st) }
+        let branch = g.compactMap(\.branch).first { !$0.isEmpty }
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Fixed together" + (prNames.isEmpty ? "" : " in " + prNames.joined(separator: ", ")), systemImage: "link")
+                    .font(.dsCaption).foregroundStyle(Theme.ink3)
+                ForEach(g) { t in
+                    VStack(alignment: .leading, spacing: 2) {
+                        TicketLabel(key: t.key, title: t.title).copyMenu(t.key)
+                        if let n = t.notes, !n.isEmpty { Text(n).font(.dsCaption).foregroundStyle(Theme.ink2).lineLimit(2) }
+                    }
+                    .contentShape(Rectangle())
+                    .textSelection(.disabled)
+                    .onTapGesture { open(t.key) }
+                }
+                if let b = branch {
+                    Label { Text(verbatim: b).copyMenu(b) } icon: { Image(systemName: "arrow.triangle.branch") }
+                        .font(.dsMonoSmall).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+                if let p = hatch.sharedPipeline(g.map(\.key)) {
+                    HStack(spacing: Space.s) {
+                        PipelineView(pipeline: p.pipeline).frame(width: 200)
+                        Text(verbatim: mergeLine(p.pipeline) + (g.count > 1 ? " · from \(p.key)" : "")).font(.dsCaption)
+                            .foregroundStyle(p.pipeline.states[HatchPipeline.Step.squad.rawValue] == .done ? Tag.green.ink : Theme.ink2).lineLimit(1)
+                    }
+                    .padding(.vertical, 2)
+                } else if g.contains(where: { hatch.ticket($0.key)?.loading == true }) {
+                    Text("Loading pipeline…").font(.dsCaption).foregroundStyle(Theme.ink3)
+                }
+                if !checks.isEmpty {
+                    FlowRow(spacing: 6) {
+                        ForEach(checks, id: \.self) { c in
+                            HStack(spacing: 4) {
+                                StateGlyph(shape: c.ok == true ? .filled : .ring, color: c.ok == true ? Tag.green.ink : Tag.orange.ink, size: 8)
+                                Text(c.label ?? "").font(.dsCaption).foregroundStyle(Theme.ink2)
+                            }
+                            .help(c.detail ?? "")
+                        }
+                    }
+                }
+            }
+            Spacer()
+            HStack(spacing: 4) {
+                ForEach(prs.prefix(3), id: \.self) { pr in
+                    PRPill(repo: pr.repo ?? "", number: Int(pr.num ?? "") ?? 0,
+                           state: pr.state == "merged" ? .merged : (pr.state == "open" ? .open : .draft), url: pr.url)
+                }
+            }
+            VStack(alignment: .trailing, spacing: 4) { ForEach(jira, id: \.self) { JiraPill(status: $0) } }
+        }
+        .padding(.horizontal, Space.m).padding(.vertical, 8)
+    }
+
+    private func open(_ key: String) { store.selectedActionID = plate.isOnPlate(key) ? AreaNav.item(key) : HatchNav.ticket(key) }
+
+    /// The Hatch pipeline for a ticket, once loaded. A ticket fixed together with others shares the
+    /// furthest-along pipeline of its group, so it counts as merged when the shared PR is.
     private func pipeline(_ key: String) -> HatchPipeline? {
-        guard let e = hatch.ticket(key), e.status != nil else { return nil }
-        return HatchPipeline(e)
+        let group = desk.fixedTogether(with: key).map(\.key)
+        return hatch.sharedPipeline(group.isEmpty ? [key] : group)?.pipeline
     }
 
     /// Where the ticket stands against its squad line, from the pipeline's squad and review steps.
