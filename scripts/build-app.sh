@@ -25,6 +25,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"
+# Keep the build copy out of Spotlight, Launchpad and Open With, so only /Applications/DevDeck.app shows up.
+# Opening build/DevDeck.app by hand registers it again; the next build unregisters it.
+touch build/.metadata_never_index
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PWD/$APP" >/dev/null 2>&1 || true
 echo "Built $APP"
 if [[ "${1:-}" == "--install" ]]; then
   rm -rf /Applications/DevDeck.app

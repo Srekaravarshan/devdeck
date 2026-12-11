@@ -448,8 +448,10 @@ struct DeskSyncSettingsSection: View {
                 SecureField("API token", text: $token, prompt: Text(hasToken ? "Saved in Keychain" : "Paste a token"))
                 Button("Save") {
                     hasToken = JiraToken.save(token, account: email)
-                    note = hasToken ? "Token saved in DevDeck's Keychain item." : "Couldn't save to the Keychain."
+                    note = hasToken ? "Token saved in DevDeck's Keychain item. Syncing now." : "Couldn't save to the Keychain."
                     token = ""
+                    // Sync now, so an earlier "No Jira API token" error doesn't stay up until the next scheduled sync.
+                    if hasToken { DeskSync.shared.reschedule() }
                 }
                 .disabled(token.isEmpty || email.isEmpty)
                 if hasToken { Button("Remove") { JiraToken.delete(account: email); hasToken = false; note = nil } }
