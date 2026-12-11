@@ -135,6 +135,12 @@ struct ProbeResult: Equatable {
 
 @MainActor
 final class ActionStore: ObservableObject {
+    /// The app's store, for views that only navigate. Reading it doesn't subscribe the view, so a page
+    /// isn't redrawn on every service status probe (that made tables jump and popovers lose focus).
+    private(set) static weak var current: ActionStore?
+
+    init() { Self.current = self }
+
     /// Everything runnable: standalone actions + one context copy per (view, member action).
     @Published private(set) var actions: [ActionDef] = []
     @Published private(set) var views: [ViewSpec] = []

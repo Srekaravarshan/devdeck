@@ -44,7 +44,7 @@ private func priorityRank(_ p: String?) -> Int {
 struct BugPoolView: View {
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @AppStorage("pool.view") private var view: PoolView = .all
     @AppStorage("pool.group") private var group: PoolGroup = .none
     @AppStorage("pool.hidePlate") private var hideOnPlate = false
@@ -180,7 +180,7 @@ private struct BugInspector: View {
     let onAdd: ([String]) -> Void
     @ObservedObject private var plate = PlateStore.shared
     @ObservedObject private var desk = DeskStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
 
     var body: some View {
         let keys = Set(bugs.map(\.key))
@@ -367,7 +367,7 @@ struct AddToPlateSheet: View {
 struct MyPlateView: View {
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @EnvironmentObject private var hatch: HatchStore
     @AppStorage("plate.mode") private var mode = "board"
     @AppStorage("plate.blockedOnly") private var blockedOnly = false
@@ -645,7 +645,7 @@ struct DoneRow: TicketRow {
 struct DoneThisMonthView: View {
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @State private var selection = Set<String>()
 
     static let sortKeys: [SortKey<DoneRow>] = TicketColumns.sortKeys() + [

@@ -12,7 +12,7 @@ struct ReleasePageView: View {
     let id: String
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @EnvironmentObject private var hatch: HatchStore
 
     @State private var selection: Set<String> = []

@@ -241,6 +241,9 @@ final class DeskStore: ObservableObject {
     @Published private(set) var snapshot: DeskSnapshot?
     @Published private(set) var error: String?
     private var watcher: DispatchSourceFileSystemObject?
+    /// The bytes last decoded: the folder watcher fires for every write (ours included), and re-publishing
+    /// an unchanged snapshot redraws every table, closing popovers and dropping focus.
+    private var loadedData: Data?
 
     nonisolated static let fileURL: URL = {
         if let p = ProcessInfo.processInfo.environment["DEVDECK_DESK_FILE"] { return URL(fileURLWithPath: p) }
@@ -281,8 +284,10 @@ final class DeskStore: ObservableObject {
             error = nil   // no file yet: pages explain how to get one
             return
         }
+        if data == loadedData, snapshot != nil { return }
         do {
             snapshot = try JSONDecoder().decode(DeskSnapshot.self, from: data)
+            loadedData = data
             error = nil
             PlateStore.shared.followDesk(self)
         } catch {
@@ -816,7 +821,7 @@ private func effortOrder(_ e: String?) -> Int { Effort(rawValue: e ?? "")?.order
 
 struct DeskReleasesView: View {
     @ObservedObject private var desk = DeskStore.shared
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @State private var search = ""
     @State private var adding = false
 

@@ -530,7 +530,7 @@ struct TicketRowModel: TicketRow {
 }
 
 struct HatchHomeView: View {
-    @EnvironmentObject private var store: ActionStore
+    private let store = Nav()
     @EnvironmentObject private var hatch: HatchStore
     @State private var adding = false
     @State private var newKey = ""
