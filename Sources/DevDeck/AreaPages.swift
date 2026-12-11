@@ -42,13 +42,12 @@ private struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 if let next = desk.nextCutoff {
-                    let tracked = Set((next.tickets ?? []).map(\.key))
-                    let missing = plate.open.filter { $0.release == next.id && !tracked.contains($0.key) }
+                    let missing = plate.unmerged(in: next.id)
                     TodayCard(title: "Next cutoff", trailing: {
                         Button("Open release") { store.selectedActionID = DeskNav.release(next.id) }.buttonStyle(.dsPlain)
                     }) {
                         ReleaseHeader(name: next.name ?? next.id, cutoff: next.cutoffDate, ships: next.releaseDate,
-                                      note: missing.isEmpty ? nil : "\(missing.count) plate item\(missing.count == 1 ? "" : "s") not in this release yet")
+                                      note: missing.isEmpty ? nil : "\(missing.count) plate item\(missing.count == 1 ? "" : "s") not merged yet")
                     }
                 }
                 plateCard
@@ -68,7 +67,7 @@ private struct TodayView: View {
     /// Open plate items, most urgent cutoff first, with a hint when easy wins fit before the cutoff.
     @ViewBuilder private var plateCard: some View {
         let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let cutoff: (PlateEntry) -> Date = { desk.releaseNamed($0.release)?.cutoffDate ?? .distantFuture }
+        let cutoff: (PlateEntry) -> Date = { desk.release(of: $0.key)?.cutoffDate ?? .distantFuture }
         let items = plate.open.sorted { (cutoff($0), $0.key) < (cutoff($1), $1.key) }
         TodayCard(title: "My plate", trailing: {
             Button("Open plate") { store.selectedActionID = AreaNav.plate }.buttonStyle(.dsPlain)
@@ -97,7 +96,7 @@ private struct TodayView: View {
                             Text(pool[e.key]?.title ?? e.key).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
                             Spacer()
                             Text(e.nextStep ?? defaultNext(e)).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1)
-                            if let c = desk.releaseNamed(e.release)?.cutoffDate {
+                            if let c = desk.release(of: e.key)?.cutoffDate {
                                 TagPill(text: ReleaseHeader.countdown(to: c), tag: ReleaseHeader.urgency(c))
                             }
                             PlateStagePill(stage: e.stage)

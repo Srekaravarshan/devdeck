@@ -108,7 +108,7 @@ struct BugPoolView: View {
             TextField("Duplicate of (SSE-…)", text: $dupOf)
             Button("Mark") {
                 let k = dupOf.trimmingCharacters(in: .whitespaces).uppercased()
-                if let keys = dupFor { plate.setTriage(Set(keys)) { $0.duplicateOf = k.isEmpty ? nil : k } }
+                if let keys = dupFor { plate.setTriage(Set(keys), \.duplicateOf, k.isEmpty ? nil : k) }
                 dupOf = ""; dupFor = nil
             }
             Button("Cancel", role: .cancel) { dupFor = nil }
@@ -128,7 +128,7 @@ struct BugPoolView: View {
         .onKeyPress(characters: CharacterSet(charactersIn: "emhEMH")) { press in
             guard !selection.isEmpty else { return .ignored }
             let effort: Effort = switch press.characters.lowercased() { case "e": .E; case "m": .M; default: .H }
-            plate.setTriage(selection) { $0.effort = effort.rawValue }
+            plate.setTriage(selection, \.effort, effort.rawValue)
             return .handled
         }
     }
@@ -260,7 +260,7 @@ private struct BugInspector: View {
                     HStack(spacing: 4) {
                         ForEach(Effort.allCases, id: \.self) { e in
                             let on = one?.effort == e || (one == nil && bugs.allSatisfy { $0.effort == e })
-                            Button { plate.setTriage(keys) { $0.effort = e.rawValue } } label: {
+                            Button { plate.setTriage(keys, \.effort, e.rawValue) } label: {
                                 Text(e.rawValue).font(.dsSmall.weight(.medium))
                                     .frame(width: 34, height: 24)
                                     .background(on ? e.tag.fill : Theme.seg, in: .rect(cornerRadius: Radius.tag))
@@ -327,7 +327,7 @@ private struct TriageField: View {
     private func commit() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t != (value ?? "") else { return }
-        plate.setTriage(keys) { $0[keyPath: path] = t.isEmpty ? nil : t }
+        plate.setTriage(keys, path, t.isEmpty ? nil : t)
     }
 }
 
@@ -343,7 +343,7 @@ struct AddToPlateSheet: View {
     var body: some View {
         let releases = desk.upcomingReleases.filter { ($0.cutoffDate ?? .distantFuture) < Date().addingTimeInterval(90 * 86_400) }
         let chosen: String?? = target ?? .some(releases.first?.id)
-        let after = plate.count(in: chosen ?? nil) + keys.filter { !plate.isOnPlate($0) || plate.entry($0)?.release != chosen ?? nil }.count
+        let after = plate.count(in: chosen ?? nil) + keys.filter { !plate.isOnPlate($0) || plate.release(of: $0) != chosen ?? nil }.count
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(keys.count == 1 ? "Add \(keys[0]) to your plate" : "Add \(keys.count) bugs to your plate")
@@ -368,7 +368,7 @@ struct AddToPlateSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(.dsSecondary).keyboardShortcut(.cancelAction)
-                Button("Add to Plate") { plate.add(keys, release: chosen ?? nil); dismiss() }
+                Button("Add to Plate") { plate.add(keys); plate.setRelease(keys, chosen ?? nil); dismiss() }
                     .buttonStyle(.dsPrimary).keyboardShortcut(.return, modifiers: .command).help("⌘⏎")
             }
             .padding(Space.l)
@@ -477,7 +477,7 @@ struct MyPlateView: View {
             Menu("Untracked \(loose.count)") {
                 ForEach(loose) { t in
                     Menu(t.key + (t.status?.ticket?.summary.map { " · " + $0 } ?? "")) {
-                        Button("Add to Plate") { plate.add([t.key], release: desk.upcomingReleases.first?.id) }
+                        Button("Add to Plate") { plate.add([t.key]) }
                         Button("Open") { store.selectedActionID = HatchNav.ticket(t.key) }
                     }
                 }
@@ -536,11 +536,11 @@ struct MyPlateView: View {
         var out: [Group] = []
         let ordered = desk.releases.sorted { ($0.cutoffDate ?? .distantFuture) < ($1.cutoffDate ?? .distantFuture) }
         for r in ordered {
-            let items = entries.filter { $0.release == r.id }
+            let items = entries.filter { plate.release(of: $0.key) == r.id }
             if !items.isEmpty { out.append(Group(id: r.id, release: r, items: items)) }
         }
         let known = Set(ordered.map(\.id))
-        let rest = entries.filter { $0.release == nil || !known.contains($0.release!) }
+        let rest = entries.filter { plate.release(of: $0.key).map { !known.contains($0) } ?? true }
         if !rest.isEmpty { out.append(Group(id: "~", release: nil, items: rest)) }
         return out
     }
@@ -564,7 +564,7 @@ struct MyPlateView: View {
                 .dropDestination(for: String.self) { keys, _ in
                     for k in keys {
                         plate.setStage(k, stage)
-                        if plate.entry(k)?.release != g.release?.id { plate.setRelease(k, g.release?.id) }
+                        plate.setRelease([k], g.release?.id)   // writes the desk only if the group changed
                     }
                     return true
                 }
@@ -589,15 +589,15 @@ struct MyPlateView: View {
     @ViewBuilder private func stageMenu(_ e: PlateEntry) -> some View {
         Menu("Move to") { ForEach(PlateStage.boardColumns + [.shipped]) { s in Button(s.label) { plate.setStage(e.key, s) } } }
         Menu("Release") {
-            ForEach(desk.upcomingReleases) { r in Button(r.name ?? r.id) { plate.setRelease(e.key, r.id) } }
-            Button("Unscheduled") { plate.setRelease(e.key, nil) }
+            ForEach(desk.upcomingReleases) { r in Button(r.name ?? r.id) { plate.setRelease([e.key], r.id) } }
+            Button("Unscheduled") { plate.setRelease([e.key], nil) }
         }
         Divider()
         Button("Copy Key") { copy(e.key) }
-        if let b = e.branch ?? hatch.tickets.first(where: { $0.key == e.key })?.branch { Button("Copy Branch") { copy(b) } }
+        if let b = plate.branch(of: e.key, hatch: hatch) { Button("Copy Branch") { copy(b) } }
         if let w = e.worktree { Button("Copy Worktree Path") { copy(w) } }
         Button("Open") { store.selectedActionID = AreaNav.item(e.key) }
-        Button("Remove from Plate") { plate.remove(e.key) }
+        if plate.canRemove(e.key) { Button("Remove from Plate") { plate.remove(e.key) } }
     }
 
     // MARK: List (sortable table)
@@ -609,16 +609,16 @@ struct MyPlateView: View {
     }
 
     private func searchText(_ e: PlateEntry, _ b: PoolBug?) -> String {
-        let release = desk.releaseNamed(e.release)?.name ?? e.release ?? ""
-        return [e.key, b?.title ?? "", b?.area ?? "", e.notes, e.repro, e.nextStep ?? defaultNext(e), release, e.branch ?? "", e.stage.label]
+        let release = desk.release(of: e.key)?.name ?? ""
+        return [e.key, b?.title ?? "", b?.area ?? "", e.notes, e.repro, e.nextStep ?? defaultNext(e), release, plate.branch(of: e.key, hatch: hatch) ?? "", e.stage.label]
             .joined(separator: " ")
     }
 
     private func row(_ e: PlateEntry, _ b: PoolBug?) -> PlateRow {
-        let r = desk.releaseNamed(e.release)
+        let r = desk.release(of: e.key)
         return PlateRow(entry: e, title: b?.title ?? e.key, priority: b?.priority, prioritySort: b?.prioritySort ?? 5,
                         keySort: Int(e.key.split(separator: "-").last ?? "") ?? 0,
-                        releaseName: r?.name ?? e.release ?? "Unscheduled",
+                        releaseName: r.map { $0.name ?? $0.id } ?? "Unscheduled",
                         releaseSort: r?.cutoffDate?.timeIntervalSince1970 ?? .greatestFiniteMagnitude,
                         stageSort: PlateStage.allCases.firstIndex(of: e.stage) ?? 99,
                         next: e.nextStep ?? defaultNext(e), effort: b?.effort, effortSort: b?.effortSort ?? 9,
@@ -638,7 +638,7 @@ struct MyPlateView: View {
                         Text(t.status?.ticket?.summary ?? t.branch ?? "").font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
                         Spacer()
                         if let s = StageSignal.suggested(t) { PlateStagePill(stage: s) }
-                        Button("Add to Plate") { plate.add([t.key], release: desk.upcomingReleases.first?.id) }.buttonStyle(.dsSecondary)
+                        Button("Add to Plate") { plate.add([t.key]) }.buttonStyle(.dsSecondary)
                         Button("Open") { store.selectedActionID = HatchNav.ticket(t.key) }.buttonStyle(.dsPlain)
                     }
                     .frame(height: Metric.rowRich)
@@ -717,7 +717,7 @@ struct DoneThisMonthView: View {
         let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let rows = plate.entries.filter { $0.stage == .shipped && ($0.shippedAt ?? .distantPast) > since }.map { e in
             DoneRow(entry: e, title: pool[e.key]?.title ?? e.key,
-                    release: desk.releaseNamed(e.release).map { $0.name ?? $0.id } ?? "—", effort: pool[e.key]?.effort)
+                    release: desk.release(of: e.key).map { $0.name ?? $0.id } ?? "—", effort: pool[e.key]?.effort)
         }
         DataTable(noun: "bug", rows: rows, total: rows.count, search: { "\($0.id) \($0.title) \($0.release)" },
                   sortKeys: Self.sortKeys, defaultSort: "shipped:d", sortStorage: "done.sortKeys", selection: $selection,

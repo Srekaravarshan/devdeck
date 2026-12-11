@@ -6,8 +6,8 @@ extension DeskNav {
     static func release(_ id: String) -> String { releasePrefix + id }
 }
 
-/// One release: countdown header, the gate per tracked ticket, and your plate items aimed at it
-/// (flagging the ones that aren't tracked in the release yet).
+/// One release: countdown header, the gate per tracked ticket, and the plate's view of the same tickets
+/// (membership is the desk's; the plate adds stage and next step).
 struct ReleasePageView: View {
     let id: String
     @ObservedObject private var desk = DeskStore.shared
@@ -17,14 +17,14 @@ struct ReleasePageView: View {
     var body: some View {
         if let r = desk.releases.first(where: { $0.id == id }) {
             let tickets = r.tickets ?? []
-            let mine = plate.open.filter { $0.release == id }
-            let tracked = Set(tickets.map(\.key))
+            let mine = plate.open.filter { plate.release(of: $0.key) == id }
+            let unmerged = plate.unmerged(in: id)
             let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     facts(r, tickets: tickets.count, plate: mine.count)   // the name is the window title and the sidebar row
-                    if let c = r.cutoffDate, c > Date(), c.timeIntervalSinceNow < 3 * 3600, mine.contains(where: { !tracked.contains($0.key) }) {
-                        ErrorBanner(message: "Cutoff in \(ReleaseHeader.countdown(to: c)) and some plate items aren't in this release yet.", level: .warning)
+                    if let c = r.cutoffDate, c > Date(), c.timeIntervalSinceNow < 3 * 3600, !unmerged.isEmpty {
+                        ErrorBanner(message: "Cutoff in \(ReleaseHeader.countdown(to: c)) and \(unmerged.count) plate item\(unmerged.count == 1 ? " isn't" : "s aren't") merged yet.", level: .warning)
                     }
 
                     VStack(alignment: .leading, spacing: Space.s) {
@@ -42,7 +42,7 @@ struct ReleasePageView: View {
                     VStack(alignment: .leading, spacing: Space.s) {
                         Text("My plate · \(mine.count)").font(.dsSection).foregroundStyle(Theme.ink)
                         if mine.isEmpty {
-                            Text("Nothing on your plate is aimed at this release.").font(.dsSmall).foregroundStyle(Theme.ink2)
+                            Text("Nothing on your plate is in this release.").font(.dsSmall).foregroundStyle(Theme.ink2)
                         }
                         ForEach(mine) { e in
                             Button { store.selectedActionID = AreaNav.item(e.key) } label: {
@@ -50,7 +50,6 @@ struct ReleasePageView: View {
                                     Text(verbatim: e.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyMenu(e.key).frame(width: 84, alignment: .leading)
                                     Text(pool[e.key]?.title ?? e.key).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
                                     Spacer()
-                                    if !tracked.contains(e.key) { TagPill(text: "Not in release yet", tag: .orange) }
                                     PlateStagePill(stage: e.stage)
                                 }
                                 .frame(height: Metric.rowRich).contentShape(Rectangle())

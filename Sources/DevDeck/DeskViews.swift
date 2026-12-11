@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-// The Desk section mirrors the user's Cutoff Desk (a claude.ai artifact): releases, work items,
-// todos, Jira backlog and bug test effort. DevDeck can't reach the desk's database, so a Claude
-// session exports it to `~/.config/devdeck/cutoff-desk.json` ("sync the desk to DevDeck") and these
-// pages only read that file. Read-only on purpose: changes go through the desk or Claude.
+// The Desk section: releases, work items, todos, Jira backlog and bug test records, from
+// `~/.config/devdeck/cutoff-desk.json`. Claude sessions keep that file current and it is the one source
+// of truth for release membership, Jira info, PRs, branches and testing (effort / area / setup / fix note).
+// DevDeck writes it only for an explicit user edit of one of those (`DeskStore.moveTickets`,
+// `setTesting`), through `DeskEdit`, which keeps the file's format; everything else is read-only.
 
 // MARK: - Navigation
 
@@ -194,8 +195,10 @@ final class DeskStore: ObservableObject {
     @Published private(set) var error: String?
     private var watcher: DispatchSourceFileSystemObject?
 
-    nonisolated static let fileURL = URL(fileURLWithPath: NSHomeDirectory())
-        .appendingPathComponent(".config/devdeck/cutoff-desk.json")
+    nonisolated static let fileURL: URL = {
+        if let p = ProcessInfo.processInfo.environment["DEVDECK_DESK_FILE"] { return URL(fileURLWithPath: p) }
+        return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".config/devdeck/cutoff-desk.json")
+    }()
 
     var releases: [DeskRelease] { snapshot?.releases ?? [] }
     var work: [DeskWork] { snapshot?.work ?? [] }
@@ -226,6 +229,7 @@ final class DeskStore: ObservableObject {
         do {
             snapshot = try JSONDecoder().decode(DeskSnapshot.self, from: data)
             error = nil
+            PlateStore.shared.followDesk(self)
         } catch {
             self.error = "Couldn't read cutoff-desk.json: \(error.localizedDescription)"
         }
@@ -240,8 +244,60 @@ final class DeskStore: ObservableObject {
         return (nil, nil, nil, nil)
     }
 
+    /// The release a ticket is tracked in. The only answer to "which release is this in?": the plate,
+    /// bug pool, release pages and notifications all ask here.
     func release(of key: String) -> DeskRelease? {
         releases.first { $0.tickets?.contains { $0.key == key } ?? false }
+    }
+
+    func releaseTicket(_ key: String) -> DeskReleaseTicket? {
+        releases.lazy.compactMap { $0.tickets?.first { $0.key == key } }.first
+    }
+
+    /// Tickets in releases whose cutoff hasn't passed (by more than a day): these are always on the plate.
+    var liveReleaseTickets: [(release: DeskRelease, ticket: DeskReleaseTicket)] {
+        upcomingReleases.flatMap { r in (r.tickets ?? []).map { (r, $0) } }
+    }
+
+    // MARK: Writes (explicit user edits only)
+
+    /// Puts `keys` in release `target` (nil: out of every release) in the desk file.
+    @discardableResult
+    func moveTickets(_ keys: [String], to target: String?) -> Bool {
+        let keys = keys.filter { release(of: $0)?.id != target }
+        guard !keys.isEmpty else { return true }
+        return write { data in
+            try DeskEdit.moveTickets(data, keys: keys, to: target) { k in
+                let i = self.info(k)
+                return .init(title: i.title, jiraStatus: i.status, url: i.url)
+            }
+        }
+    }
+
+    /// Sets one field (`effort`, `area`, `setup`, `fixNote`) of the keys' testing records; nil or "" clears it.
+    @discardableResult
+    func setTesting(_ keys: [String], field: String, value: String?) -> Bool {
+        let v = value?.isEmpty == true ? nil : value
+        return write { try DeskEdit.setTesting($0, keys: keys, field: field, value: v) }
+    }
+
+    /// Re-reads the file (a Claude session may have just written it), applies the edit, writes
+    /// `cutoff-desk.json.tmp` and renames it over the file. Never during snapshots.
+    @discardableResult
+    func write(_ edit: (Data) throws -> Data) -> Bool {
+        guard ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] == nil else { return false }
+        do {
+            let data = try Data(contentsOf: Self.fileURL)
+            let out = try edit(data)
+            let tmp = Self.fileURL.appendingPathExtension("tmp")
+            try out.write(to: tmp)
+            guard rename(tmp.path, Self.fileURL.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            load()
+            return true
+        } catch {
+            self.error = "Couldn't update cutoff-desk.json: \(error.localizedDescription)"
+            return false
+        }
     }
 
     var bugs: [DeskBug] {

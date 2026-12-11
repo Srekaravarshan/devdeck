@@ -37,7 +37,7 @@ struct PlatePanel<Timeline: View>: View {
                         VStack(alignment: .leading, spacing: Space.xl) {
                             section("Setup") { SetupChecklist(entry: e, seed: bug?.setup) }
                             section("Links") { links(e, bug: bug, ticket: ticket) }
-                            if let r = desk.releaseNamed(e.release), let t = r.tickets?.first(where: { $0.key == key }), let checks = t.checks, !checks.isEmpty {
+                            if let t = desk.releaseTicket(key), let checks = t.checks, !checks.isEmpty {
                                 section("Release gate") {
                                     ForEach(checks, id: \.self) { c in
                                         HStack(spacing: 6) {
@@ -72,7 +72,7 @@ struct PlatePanel<Timeline: View>: View {
                 Text("Not on your plate. Add it to track repro, test cases and notes, and aim it at a release.")
                     .font(.dsSmall).foregroundStyle(Theme.ink2)
                 Spacer()
-                Button("Add to Plate") { plate.add([key], release: desk.upcomingReleases.first?.id) }.buttonStyle(.dsSecondary)
+                Button("Add to Plate") { plate.add([key]) }.buttonStyle(.dsSecondary)
             }
             .padding(Space.m)
             .background(Theme.hover, in: .rect(cornerRadius: Radius.card))
@@ -96,7 +96,7 @@ struct PlatePanel<Timeline: View>: View {
                 } label: { PlateStagePill(stage: e.stage) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 Button { releasePopover = true } label: {
-                    TagPill(text: desk.releaseNamed(e.release)?.name ?? "Unscheduled", tag: .grey, systemImage: "flag")
+                    TagPill(text: desk.release(of: key)?.name ?? "Unscheduled", tag: .grey, systemImage: "flag")
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $releasePopover, arrowEdge: .bottom) { ChangeReleasePopover(key: key) }
@@ -107,7 +107,7 @@ struct PlatePanel<Timeline: View>: View {
                     Button("Comment draft…") { sheet = .comment }
                     Button("Mark Shipped") { plate.setStage(key, .shipped) }
                     Divider()
-                    Button("Remove from Plate") { plate.remove(key) }
+                    if plate.canRemove(key) { Button("Remove from Plate") { plate.remove(key) } }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
@@ -440,11 +440,11 @@ private struct ChangeReleasePopover: View {
     @ObservedObject private var plate = PlateStore.shared
 
     var body: some View {
-        let current = plate.entry(key)?.release
+        let current = plate.release(of: key)
         VStack(alignment: .leading, spacing: 2) {
             Text("Aim at release").font(.dsCaption).foregroundStyle(Theme.ink2).padding(.horizontal, 10).padding(.bottom, 4)
             ForEach(desk.upcomingReleases) { r in
-                Button { plate.setRelease(key, r.id); dismiss() } label: {
+                Button { plate.setRelease([key], r.id); dismiss() } label: {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: current == r.id ? "checkmark" : "").frame(width: 12)
                         VStack(alignment: .leading, spacing: 2) {
@@ -463,7 +463,7 @@ private struct ChangeReleasePopover: View {
                 .buttonStyle(.plain)
             }
             Divider().padding(.vertical, 4)
-            Button { plate.setRelease(key, nil); dismiss() } label: {
+            Button { plate.setRelease([key], nil); dismiss() } label: {
                 HStack { Image(systemName: current == nil ? "checkmark" : "").frame(width: 12); Text("Unscheduled").font(.dsBody); Spacer() }
                     .padding(.horizontal, 10).padding(.vertical, 6).contentShape(Rectangle())
             }

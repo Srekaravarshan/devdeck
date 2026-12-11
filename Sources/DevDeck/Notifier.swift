@@ -63,8 +63,7 @@ final class Notifier: ObservableObject {
         for r in desk.upcomingReleases {
             guard let c = r.cutoffDate else { continue }
             let at = c.addingTimeInterval(-3 * 3600)
-            let tracked = Set((r.tickets ?? []).map(\.key))
-            let missing = plate.open.filter { $0.release == r.id && !tracked.contains($0.key) }.count
+            let missing = plate.unmerged(in: r.id).count
             if missing > 0, at > Date() { plan.append((r.name ?? r.id, at, missing)) }
         }
         scheduled = plan.map { (release: $0.0, at: $0.1, count: $0.2) }
@@ -76,7 +75,7 @@ final class Notifier: ObservableObject {
         for (name, at, n) in plan {
             let c = UNMutableNotificationContent()
             c.title = "\(name) cutoff in 3 h"
-            c.body = "\(n) plate item\(n == 1 ? " isn't" : "s aren't") in the release yet."
+            c.body = "\(n) plate item\(n == 1 ? " isn't" : "s aren't") merged yet."
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(at.timeIntervalSinceNow, 1), repeats: false)
             center.add(UNNotificationRequest(identifier: "cutoff-\(name)", content: c, trigger: trigger))
             planned.append("cutoff-\(name)")

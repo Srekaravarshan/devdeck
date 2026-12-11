@@ -52,7 +52,7 @@ struct ReviewMessageSheet: View {
         _module = State(initialValue: repos.contains { $0.contains("ss-eui") } ? "EUI" : "Builder")
         let deployed = (status?.deployments ?? []).first { $0.outcome == "succeeded" }
         _env = State(initialValue: deployed?.target_name ?? "")
-        _releasePlan = State(initialValue: Self.releasePlan(DeskStore.shared.releaseNamed(PlateStore.shared.entry(key)?.release)))
+        _releasePlan = State(initialValue: Self.releasePlan(DeskStore.shared.release(of: key)))
     }
 
     /// "release/14dec2026, cut-off 14 Dec" for the plate's target release; "" when unscheduled.

@@ -313,7 +313,7 @@ The actions folder is resolved in this order:
 2. the folder picked in the app (stored in UserDefaults)
 3. `~/.config/devdeck/actions` (linked to this repo's `actions/` by `make`)
 
-Debug launch variables, used for screenshots and load tests: `DEVDECK_SNAPSHOT=<png>` writes a screenshot of the window, `DEVDECK_SNAPSHOT_SELECT=<sidebar id>` opens that item, `DEVDECK_SNAPSHOT_DELAY=<s>` waits before the screenshot, `DEVDECK_SNAPSHOT_RUN=<action>/<command>` runs a command 3 s after launch, `DEVDECK_SNAPSHOT_APPEARANCE=light|dark` forces the look, `DEVDECK_PLATE_FILE=<json>` uses a test plate instead of yours, and `DEVDECK_SNAPSHOT_PALETTE=1` opens the ⌘K palette. `DEVDECK_SNAPSHOT_SELECT=debug:components` opens a hidden page with every shared component.
+Debug launch variables, used for screenshots and load tests: `DEVDECK_SNAPSHOT=<png>` writes a screenshot of the window, `DEVDECK_SNAPSHOT_SELECT=<sidebar id>` opens that item, `DEVDECK_SNAPSHOT_DELAY=<s>` waits before the screenshot, `DEVDECK_SNAPSHOT_RUN=<action>/<command>` runs a command 3 s after launch, `DEVDECK_SNAPSHOT_APPEARANCE=light|dark` forces the look, `DEVDECK_PLATE_FILE=<json>` uses a test plate instead of yours, `DEVDECK_DESK_FILE=<json>` a test desk file, and `DEVDECK_SNAPSHOT_PALETTE=1` opens the ⌘K palette. `DEVDECK_SNAPSHOT_SELECT=debug:components` opens a hidden page with every shared component.
 
 ### Action format
 
@@ -471,29 +471,29 @@ Not available from hatch, so not shown: who/what is on a staging target and whet
 
 ### Bugs and your plate
 
-- **Bug pool**: every bug in the desk snapshot (backlog bugs plus the ones with test records), in a table with priority, area, Jira status, age, effort, fix state, PRs and plate stage. Saved views: All, Quick wins, Urgent, Stale > 6 months, Waiting on others. Group, sort, search, hide what's already on your plate.
+- **Bug pool**: every bug in the desk snapshot (backlog bugs, the ones with test records, and tickets in upcoming releases), in a table with priority, area, Jira status, age, effort, fix state, PRs and plate stage. Saved views: All, Quick wins, Urgent, Stale > 6 months, Waiting on others. Group, sort, search, hide what's already on your plate.
 - **Triage** (select one or more rows): effort (or press E / M / H; D marks the selection as duplicates), area, setup, note, waiting on, duplicate of. These are your own edits and win over the snapshot.
-- **Add to plate** (⌘P or the inspector button): pick the release you're aiming at. Each release shows its countdown and how many items you already have there; more than your usual number (Settings) shows a warning.
-- **My plate**: a board (Picked → Reproducing → Fixing → In review → In squad → On staging → In release), one row per release, or a list: a table of every open item you can sort by any column (click a header; double-click a row to open it). **Search** filters both by key, title, area, notes, next step, release or branch. Drag a card to another column to change its stage, or to another release's row to retarget it. Items move forward by themselves when `hatch status` shows a branch, PR, squad merge, deploy or release merge, unless you set the stage yourself (the card then says what the signals say). Untracked work lists Hatch tickets that aren't on the plate.
+- **Add to plate** (⌘P or the inspector button): pick the release you're aiming at (this adds the ticket to that release in the desk file). Each release shows its countdown and how many items you already have there; more than your usual number (Settings) shows a warning.
+- **My plate**: a board (Picked → Reproducing → Fixing → In review → In squad → On staging → In release), one row per release, or a list: a table of every open item you can sort by any column (click a header; double-click a row to open it). **Search** filters both by key, title, area, notes, next step, release or branch. Every ticket in an upcoming desk release is on the plate under that release, whether or not you added it. Drag a card to another column to change its stage, or to another release's row to move it to that release (in the desk file). Items move forward by themselves when `hatch status` shows a branch, PR, squad merge, deploy or release merge, unless you set the stage yourself (the card then says what the signals say). Untracked work lists Hatch tickets that aren't on the plate.
 - **Ticket page** (the same page from the plate, the pool and My work): stage and release, full pipeline, next step with its action (Start working, Push & open PR), repro, setup checklist, test-case table (✓ / ✗), notes, links (VS Code, Ask Claude in the worktree, Finder, Jira), release gate, then Hatch's repositories, worktrees, Flock, gates, review threads and deployments. The ⋯ menu has Block, Drop, Comment draft (impact area, PR, problem, fix and test cases, to copy into Jira) and Mark shipped. A ticket that isn't on the plate shows Add to Plate; one Hatch doesn't track yet shows Load from Hatch.
 - **Start working** runs `hatch start KEY -r … [--use-workspace --yes]` after a confirm sheet that checks the chosen checkout is clean and not on another ticket's branch. It can open VS Code and start Claude in Terminal afterwards.
 - **Done this month**: what you shipped in the last 30 days, with release, effort and cycle time.
 
-The plate lives in `~/Library/Application Support/DevDeck/plate.json`; DevDeck never writes the desk snapshot.
+The plate lives in `~/Library/Application Support/DevDeck/plate.json` and holds only your workflow: stage, next step, repro, setup checklist, test cases, notes, worktree. Which release a ticket is in, its title, Jira status, PRs, branch and its effort / area / setup / note come from the desk file, so every page agrees. Changing a release or one of those triage fields from DevDeck writes the desk file (format kept, `exportedAt` updated).
 
 Ticket keys, branch names, SHAs, release names and error codes can be selected, and right-click › Copy copies them. Plate cards and rows have Copy Key / Copy Branch / Copy Worktree Path in their menus.
 
 ### Home
 
-- **Today**: next cutoff (and how many plate items aren't in it yet), your plate by cutoff, tickets waiting on you (Flock findings, failed deploys, docs gate), stack health, jobs, your todos.
-- **Notifications**: jobs that finished or failed, and a warning 3 h before a cutoff while plate items aimed at it aren't tracked in it. Both can be turned off here or in Settings.
+- **Today**: next cutoff (and how many plate items in it aren't merged yet), your plate by cutoff, tickets waiting on you (Flock findings, failed deploys, docs gate), stack health, jobs, your todos.
+- **Notifications**: jobs that finished or failed, and a warning 3 h before a cutoff while plate items in that release aren't merged yet. Both can be turned off here or in Settings.
 - **⌘K** finds any page, ticket, release or service, and runs service commands by name (commands that ask first open their page instead).
 
 ### Desk section
 
-The Desk area of the sidebar is a read-only mirror of a personal Cutoff Desk (a release/work tracker kept outside this repo):
+The Desk area of the sidebar shows a personal Cutoff Desk (a release/work tracker kept outside this repo):
 
-- **Releases**: upcoming release branches with a countdown to each merge cutoff, and the tickets in each with their PRs, Jira status and release-gate checks (hover for the list). Click a release (or pick it in the sidebar) for its own page: gate per ticket and your plate items aimed at it.
+- **Releases**: upcoming release branches with a countdown to each merge cutoff, and the tickets in each with their PRs, Jira status and release-gate checks (hover for the list). Click a release (or pick it in the sidebar) for its own page: gate per ticket and the stage of each on your plate.
 - **Work**: work items with their notes, tickets (Jira status, fix state, test effort) and todos. Lists over 8 tickets start collapsed.
 - **Todos**: grouped by work item; filter by status, owner, work item.
 
@@ -502,7 +502,7 @@ Every list (Bug pool, My plate list, Backlog, Todos, My work, Workspaces, Done t
 
 Every list has a **Filter** menu that adds removable "field is value" pills (Difficulty, Type, Priority, Lane, Jira status, Fix state, Area, …), plus quick difficulty toggles with counts on Backlog and Bugs. Filters are remembered per page. Click a row to open the ticket in Jira.
 
-DevDeck can't reach the desk itself, so it reads a snapshot, `~/.config/devdeck/cutoff-desk.json`, and reloads it whenever the file changes. Without the file the pages explain how to get one. To change anything, edit the desk; DevDeck never writes the file.
+DevDeck can't reach the desk itself, so it reads a snapshot, `~/.config/devdeck/cutoff-desk.json`, and reloads it whenever the file changes. Without the file the pages explain how to get one. It is the source of truth for releases and tickets. DevDeck writes it only when you move a ticket to another release or set a bug's effort, area, setup or note; everything else changes through the desk (a Claude session).
 
 ### Playwright actions
 
@@ -557,7 +557,8 @@ Sources/DevDeck/
   ComponentsGallery.swift Hidden debug:components page showing them all
   DeskViews.swift        Desk pages (releases, work, todos, backlog) from ~/.config/devdeck/cutoff-desk.json
   AreaPages.swift        Home pages (Today, Jobs), job strip, ⌘R page refresh
-  PlateStore.swift       plate.json (plate entries + triage), stage signals, the bug pool
+  PlateStore.swift       plate.json (local workflow per ticket), stage signals, following the desk, the bug pool
+  DeskWriter.swift       format-preserving edits of cutoff-desk.json (release moves, testing fields)
   BugsViews.swift        Bug pool, triage inspector, Add to plate, My plate board/list, Done this month
   PlateItemView.swift    one plate item and its sheets (Start working, release, drop/block, comment draft)
   ReleasePage.swift      per-release page

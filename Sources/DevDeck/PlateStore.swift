@@ -1,10 +1,12 @@
 import Foundation
 import SwiftUI
 
-// The plate: bugs you've picked to fix, each aimed at a release. Local only, in
-// ~/Library/Application Support/DevDeck/plate.json (a Claude session can copy it to the desk when asked).
-// Triage edits (effort, area, setup, note, waiting-on, duplicate) live in the same file and win over
-// the desk snapshot's `testing` record.
+// The plate: bugs you're working on and how far each has got. It holds only local workflow state, in
+// ~/Library/Application Support/DevDeck/plate.json: stage, next step, repro, setup, test cases, notes,
+// worktree, when you picked it. Anything the desk file (`DeskStore`) knows is read from the desk and
+// never copied here: which release a ticket is in, its title, Jira status, PRs, branch, and its testing
+// record (effort, area, setup, fix note). Changing one of those from the plate writes the desk file.
+// Every ticket in a live desk release is on the plate (`followDesk` adds an entry for it).
 
 struct PlateEntry: Codable, Identifiable, Hashable {
     struct TestCase: Codable, Hashable, Identifiable {
@@ -35,12 +37,11 @@ struct PlateEntry: Codable, Identifiable, Hashable {
     }
 
     var key: String
-    var release: String?             // desk release id; nil = unscheduled
     var stage: PlateStage = .picked
     var stageOverride = false        // true: the user set the stage; signals only hint
     var pickedAt = Date()
     var worktree: String?
-    var branch: String?
+    var branch: String?              // legacy, written by hand / Claude; the desk's and hatch's branch win (`PlateStore.branch`)
     var nextStep: String?
     var blockedOn: String?
     var blockedSince: Date?
@@ -54,13 +55,13 @@ struct PlateEntry: Codable, Identifiable, Hashable {
 
     var isOpen: Bool { stage != .shipped && stage != .dropped }
 
-    init(key: String, release: String?) { self.key = key; self.release = release }
+    init(key: String, stage: PlateStage = .picked) { self.key = key; self.stage = stage }
 
-    /// Every field but `key` may be missing (hand- or Claude-written files).
+    /// Every field but `key` may be missing (hand- or Claude-written files). An old `release` key is
+    /// ignored here; `PlateFile` reads it once to migrate it to the desk.
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         key = try c.decode(String.self, forKey: .key)
-        release = try c.decodeIfPresent(String.self, forKey: .release)
         stage = (try? c.decodeIfPresent(PlateStage.self, forKey: .stage)) ?? .picked
         stageOverride = try c.decodeIfPresent(Bool.self, forKey: .stageOverride) ?? false
         pickedAt = try c.decodeIfPresent(Date.self, forKey: .pickedAt) ?? Date()
@@ -78,7 +79,9 @@ struct PlateEntry: Codable, Identifiable, Hashable {
     }
 }
 
-/// Local triage for one bug. Every field is optional: nil means "use the snapshot's value".
+/// Local triage for one bug: only what the desk has no field for (waiting on, duplicate of).
+/// `effort`, `area`, `setup` and `note` are legacy: the desk's `testing` record owns them now. Old
+/// values are moved to the desk once (`followDesk`) and only fill in where the desk has none.
 struct TriageEdit: Codable, Hashable {
     var effort: String?
     var area: String?
@@ -86,6 +89,18 @@ struct TriageEdit: Codable, Hashable {
     var note: String?
     var waitingOn: String?
     var duplicateOf: String?
+
+    /// The desk `testing` field a triage field maps to, if the desk owns it.
+    static func deskField(_ path: WritableKeyPath<TriageEdit, String?>) -> String? {
+        switch path {
+        case \TriageEdit.effort: "effort"
+        case \TriageEdit.area: "area"
+        case \TriageEdit.setup: "setup"
+        case \TriageEdit.note: "fixNote"
+        default: nil
+        }
+    }
+    static let deskPaths: [WritableKeyPath<TriageEdit, String?>] = [\.effort, \.area, \.setup, \.note]
 }
 
 private struct PlateFile: Codable {
@@ -93,6 +108,11 @@ private struct PlateFile: Codable {
     var entries: [PlateEntry] = []
     var triage: [String: TriageEdit] = [:]
     var capacity: Int?
+    /// key → release id from files written before the desk owned release membership. Read, never written.
+    var legacyReleases: [String: String] = [:]
+    private struct LegacyRelease: Decodable { var key: String; var release: String? }
+    enum CodingKeys: String, CodingKey { case version, entries, triage, capacity }
+
     init(entries: [PlateEntry], triage: [String: TriageEdit], capacity: Int?) { self.entries = entries; self.triage = triage; self.capacity = capacity }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -100,6 +120,9 @@ private struct PlateFile: Codable {
         entries = try c.decodeIfPresent([PlateEntry].self, forKey: .entries) ?? []
         triage = try c.decodeIfPresent([String: TriageEdit].self, forKey: .triage) ?? [:]
         capacity = try c.decodeIfPresent(Int.self, forKey: .capacity)
+        for l in (try? c.decodeIfPresent([LegacyRelease].self, forKey: .entries)) ?? [] {
+            if let r = l.release { legacyReleases[l.key] = r }
+        }
     }
 }
 
@@ -130,6 +153,8 @@ final class PlateStore: ObservableObject {
     private var watcher: DispatchSourceFileSystemObject?
     private var lastWrite: Date?
     private var unreadable = false
+    private var legacyReleases: [String: String] = [:]
+    private var following = false
 
     static let fileURL: URL = {
         if let p = ProcessInfo.processInfo.environment["DEVDECK_PLATE_FILE"] { return URL(fileURLWithPath: p) }
@@ -140,7 +165,19 @@ final class PlateStore: ObservableObject {
     var open: [PlateEntry] { entries.filter(\.isOpen) }
     func entry(_ key: String) -> PlateEntry? { entries.first { $0.key == key } }
     func isOnPlate(_ key: String) -> Bool { entry(key)?.isOpen == true }
-    func count(in release: String?) -> Int { open.filter { $0.release == release }.count }
+    /// The desk release a ticket is in (nil: unscheduled). The plate stores none of its own.
+    func release(of key: String) -> String? { DeskStore.shared.release(of: key)?.id }
+    func count(in release: String?) -> Int { open.filter { self.release(of: $0.key) == release }.count }
+    /// Branch for a ticket: the desk's, then the one hatch found, then a legacy plate value.
+    func branch(of key: String, hatch: HatchStore) -> String? {
+        DeskStore.shared.releaseTicket(key)?.branch ?? hatch.tickets.first { $0.key == key }?.branch ?? entry(key)?.branch
+    }
+    /// Open plate items in a release that haven't reached it yet (not In release / Shipped).
+    func unmerged(in release: String) -> [PlateEntry] {
+        open.filter { self.release(of: $0.key) == release && $0.stage != .inRelease && $0.stage != .shipped }
+    }
+    /// A ticket in a live desk release is always on the plate; take it out of the release instead.
+    func canRemove(_ key: String) -> Bool { !DeskStore.shared.liveReleaseTickets.contains { $0.ticket.key == key } }
 
     func start() {
         load()
@@ -168,6 +205,8 @@ final class PlateStore: ObservableObject {
             let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
             let f = try dec.decode(PlateFile.self, from: data)
             entries = f.entries; triage = f.triage; capacity = f.capacity ?? 6; error = nil; unreadable = false
+            legacyReleases = f.legacyReleases
+            if DeskStore.shared.snapshot != nil { followDesk(DeskStore.shared) }
         } catch {
             unreadable = true
             self.error = "Couldn't read plate.json (\(error.localizedDescription)). Changes aren't saved until it's fixed; a copy is in plate.json.bad."
@@ -190,15 +229,86 @@ final class PlateStore: ObservableObject {
         }
     }
 
+    // MARK: Following the desk
+
+    /// Stage a desk ticket's `status` implies (Claude keeps it current from GitHub / Hatch).
+    static func deskStage(_ status: String?) -> PlateStage? {
+        switch status?.lowercased() {
+        case "merged", "in-release", "released": .inRelease
+        case "squad", "in-squad": .inSquad
+        case "staging", "on-staging": .onStaging
+        case "in-review", "review", "pr-open", "pr": .inReview
+        case "fixing", "in-progress", "doing": .fixing
+        default: nil
+        }
+    }
+
+    /// Runs whenever the desk or the plate file loads: every live desk-release ticket gets a plate
+    /// entry (stage from the desk's status), open entries the user hasn't staged by hand move forward
+    /// to that stage, and values from older plate files move to the desk once.
+    func followDesk(_ desk: DeskStore) {
+        guard !following, !unreadable else { return }
+        following = true
+        defer { following = false }
+        var changed = false
+        for (_, t) in desk.liveReleaseTickets {
+            let hint = Self.deskStage(t.status)
+            if let i = entries.firstIndex(where: { $0.key == t.key }) {
+                guard entries[i].isOpen, !entries[i].stageOverride, entries[i].stage != .blocked, let hint,
+                      PlateStage.allCases.firstIndex(of: hint)! > PlateStage.allCases.firstIndex(of: entries[i].stage)! else { continue }
+                entries[i].stage = hint
+            } else {
+                entries.append(PlateEntry(key: t.key, stage: hint ?? .picked))
+            }
+            changed = true
+        }
+        if migrateLegacy(desk) { changed = true }
+        if changed { save() }
+    }
+
+    /// Old plate files kept their own release per entry and their own effort / area / setup / note.
+    /// The desk wins: a legacy value is copied to the desk only where the desk has nothing, then dropped.
+    private func migrateLegacy(_ desk: DeskStore) -> Bool {
+        var changed = false
+        if !legacyReleases.isEmpty {
+            let legacy = legacyReleases
+            legacyReleases = [:]   // before writing: the desk reload calls back into followDesk
+            var byRelease: [String: [String]] = [:]
+            for (k, r) in legacy where desk.release(of: k) == nil && desk.releaseNamed(r) != nil { byRelease[r, default: []].append(k) }
+            if byRelease.allSatisfy({ desk.moveTickets($0.value.sorted(), to: $0.key) }) {
+                changed = true   // the next save drops the old keys
+            } else {
+                legacyReleases = legacy   // couldn't write the desk (snapshot run): try again next load
+            }
+        }
+        for path in TriageEdit.deskPaths {
+            guard let field = TriageEdit.deskField(path) else { continue }
+            let keys = triage.filter { $0.value[keyPath: path] != nil }.map(\.key)
+            guard !keys.isEmpty else { continue }
+            var ok = true
+            for k in keys.sorted() {
+                let t = desk.testing[k]
+                let has: String? = switch field { case "effort": t?.effort; case "area": t?.area; case "setup": t?.setup; default: t?.fixNote }
+                if has?.isEmpty ?? true, let v = triage[k]?[keyPath: path] {
+                    ok = desk.setTesting([k], field: field, value: v) && ok
+                }
+            }
+            guard ok else { continue }   // couldn't write (snapshot run): keep the local values
+            for k in keys { triage[k]?[keyPath: path] = nil }
+            changed = true
+        }
+        return changed
+    }
+
     // MARK: Plate edits
 
-    func add(_ keys: [String], release: String?) {
+    /// Puts keys on the plate (or back on it). Release membership is the desk's: see `setRelease`.
+    func add(_ keys: [String]) {
         for key in keys {
             if let i = entries.firstIndex(where: { $0.key == key }) {
-                entries[i].release = release
                 if !entries[i].isOpen { entries[i].stage = .picked; entries[i].droppedReason = nil; entries[i].pickedAt = Date() }
             } else {
-                entries.append(PlateEntry(key: key, release: release))
+                entries.append(PlateEntry(key: key))
             }
         }
         save()
@@ -220,11 +330,11 @@ final class PlateStore: ObservableObject {
 
     func setCapacity(_ n: Int) { capacity = n; save() }
 
-    func setRelease(_ key: String, _ release: String?) { update(key) { $0.release = release } }
+    /// Moves tickets to a desk release (nil: out of every release) by writing the desk file.
+    func setRelease(_ keys: [String], _ release: String?) { DeskStore.shared.moveTickets(keys, to: release) }
 
     func drop(_ key: String, reason: String) {
         update(key) { $0.stage = .dropped; $0.droppedReason = reason }
-        if !reason.isEmpty { setTriage(key) { $0.note = "Dropped: \(reason)" } }
     }
 
     func block(_ key: String, on who: String) {
@@ -247,15 +357,17 @@ final class PlateStore: ObservableObject {
 
     // MARK: Triage
 
-    func setTriage(_ key: String, _ change: (inout TriageEdit) -> Void) {
-        var t = triage[key] ?? TriageEdit()
-        change(&t)
-        triage[key] = t
-        save()
-    }
-
-    func setTriage(_ keys: Set<String>, _ change: (inout TriageEdit) -> Void) {
-        for k in keys { var t = triage[k] ?? TriageEdit(); change(&t); triage[k] = t }
+    /// Sets one triage field for keys. Effort, area, setup and note go to the desk's testing record;
+    /// waiting-on and duplicate-of stay local.
+    func setTriage(_ keys: Set<String>, _ path: WritableKeyPath<TriageEdit, String?>, _ value: String?) {
+        if let field = TriageEdit.deskField(path) {
+            guard DeskStore.shared.setTesting(keys.sorted(), field: field, value: value) else { return }
+            var stale = false
+            for k in keys where triage[k]?[keyPath: path] != nil { triage[k]?[keyPath: path] = nil; stale = true }
+            if stale { save() }
+            return
+        }
+        for k in keys { var t = triage[k] ?? TriageEdit(); t[keyPath: path] = value; triage[k] = t }
         save()
     }
 }
@@ -303,16 +415,18 @@ struct PoolBug: Identifiable, Hashable {
 }
 
 extension DeskStore {
-    /// Bugs from the snapshot's backlog (type Bug), its testing records, and release tickets, merged by key.
+    /// Bugs from the snapshot's backlog (type Bug), its testing records, and live release tickets, merged by key.
+    /// The desk's testing record wins; old local triage only fills gaps until it's migrated.
     func pool(triage: [String: TriageEdit]) -> [PoolBug] {
         var keys: [String] = []
         var seen = Set<String>()
         func add(_ k: String) { if seen.insert(k).inserted { keys.append(k) } }
         for b in backlog where (b.type ?? "Bug").localizedCaseInsensitiveContains("bug") { add(b.key) }
         for k in testing.keys.sorted() { add(k) }
+        for (_, t) in liveReleaseTickets { add(t.key) }
         return keys.map { key in
             let b = backlog.first { $0.key == key }
-            let rt = releases.lazy.compactMap { $0.tickets?.first { $0.key == key } }.first
+            let rt = releaseTicket(key)
             let t = testing[key]
             let tr = triage[key] ?? TriageEdit()
             let prs = b?.prs ?? rt?.prs ?? []
@@ -328,8 +442,8 @@ extension DeskStore {
             return PoolBug(key: key, title: b?.title ?? rt?.title ?? info(key).title ?? key,
                            priority: b?.priority, jiraStatus: b?.jiraStatus ?? rt?.jiraStatus,
                            updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
-                           effort: Effort(rawValue: tr.effort ?? t?.effort ?? ""), area: tr.area ?? t?.area, setup: tr.setup ?? t?.setup,
-                           note: tr.note ?? t?.fixNote, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
+                           effort: Effort(rawValue: t?.effort ?? tr.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,
+                           note: t?.fixNote ?? tr.note, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
                            release: release(of: key)?.id)
         }
     }

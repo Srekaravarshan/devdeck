@@ -26,7 +26,7 @@ struct SettingsView: View {
             }
             Section("Notifications") {
                 Toggle("Jobs finished or failed", isOn: notifier.$jobs)
-                Toggle("Cutoff in 3 h with plate items not in the release", isOn: notifier.$cutoff)
+                Toggle("Cutoff in 3 h with plate items not merged yet", isOn: notifier.$cutoff)
             }
             Section("Links") {
                 TextField("Jira base URL", text: $jiraBase, prompt: Text("https://your-site.atlassian.net"))
