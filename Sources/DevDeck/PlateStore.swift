@@ -480,7 +480,8 @@ extension DeskStore {
         var seen = Set<String>()
         func add(_ k: String) { if seen.insert(k).inserted { keys.append(k) } }
         for b in backlog where (b.type ?? "Bug").localizedCaseInsensitiveContains("bug") { add(b.key) }
-        for k in testing.keys.sorted() { add(k) }
+        // A testing record that only says the stack is a label, not a reason to list the bug.
+        for (k, t) in testing.sorted(by: { $0.key < $1.key }) where [t.area, t.effort, t.setup, t.fix, t.fixNote].contains(where: { $0 != nil }) { add(k) }
         for (_, t) in liveReleaseTickets { add(t.key) }
         return keys.map { key in
             let b = backlog.first { $0.key == key }
