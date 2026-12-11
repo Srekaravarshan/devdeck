@@ -47,6 +47,8 @@ struct PlateEntry: Codable, Identifiable, Hashable {
     var blockedSince: Date?
     var droppedReason: String?
     var shippedAt: Date?
+    var announcedAt: Date?           // when you posted the release PR to the release channel (DevDeck never posts)
+    var releasePR: String?           // a release PR URL you pasted, when the desk has none yet
     var notes: String = ""
     var repro: String = ""
     var setup: [SetupItem] = []
@@ -72,6 +74,8 @@ struct PlateEntry: Codable, Identifiable, Hashable {
         blockedSince = try c.decodeIfPresent(Date.self, forKey: .blockedSince)
         droppedReason = try c.decodeIfPresent(String.self, forKey: .droppedReason)
         shippedAt = try c.decodeIfPresent(Date.self, forKey: .shippedAt)
+        announcedAt = try c.decodeIfPresent(Date.self, forKey: .announcedAt)
+        releasePR = try c.decodeIfPresent(String.self, forKey: .releasePR)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         repro = try c.decodeIfPresent(String.self, forKey: .repro) ?? ""
         setup = try c.decodeIfPresent([SetupItem].self, forKey: .setup) ?? []

@@ -17,7 +17,7 @@ struct PlatePanel<Timeline: View>: View {
     @State private var sheet: Sheet?
     @State private var releasePopover = false
 
-    enum Sheet: String, Identifiable { case start, drop, block, pr, comment; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case start, drop, block, pr, comment, releasepr, announce; var id: String { rawValue } }
 
     var body: some View {
         let bug = desk.pool(triage: plate.triage).first { $0.key == key }
@@ -61,9 +61,11 @@ struct PlatePanel<Timeline: View>: View {
                 case .block: DropBlockSheet(key: key, block: true)
                 case .pr: PRSheet(key: key, sources: ticket?.sources ?? e.worktree.map { [$0] } ?? [])
                 case .comment: CommentDraftSheet(entry: e, bug: bug, ticket: ticket)
+                case .releasepr: ReleasePRSheet(keys: groupKeys)
+                case .announce: AnnounceSheet(keys: groupKeys)
                 }
             }
-            .onAppear {   // debug snapshots: DEVDECK_SNAPSHOT_SHEET=start|drop|block|pr|comment
+            .onAppear {   // debug snapshots: DEVDECK_SNAPSHOT_SHEET=start|drop|block|pr|comment|releasepr|announce
                 if let s = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_SHEET"].flatMap(Sheet.init(rawValue:)) { sheet = s }
             }
         } else {
@@ -123,11 +125,26 @@ struct PlatePanel<Timeline: View>: View {
         }
     }
 
+    /// The ticket and any tickets fixed in the same PR: release PRs and posts are per fix.
+    private var groupKeys: [String] {
+        let g = DeskStore.shared.fixedTogether(with: key).map(\.key)
+        return g.isEmpty ? [key] : g
+    }
+
     // MARK: Next step
 
     private func nextStep(_ e: PlateEntry, ticket: HatchStore.TicketEntry?) -> some View {
-        let hatchNext = ticket.flatMap { HatchPipeline($0).next }
-        let text = e.nextStep ?? hatchNext ?? defaultNext(e)
+        let together = DeskStore.shared.fixedTogether(with: key).map(\.key)
+        let keys = together.isEmpty ? [key] : together
+        let pipeline = hatch.sharedPipeline(keys)?.pipeline ?? ticket.map { HatchPipeline($0).withRelease(keys, hatch: hatch) }
+        let hatchNext = pipeline?.next
+        let release: Sheet? = switch hatchNext {
+        case "Open the release PR": .releasepr
+        case "Post to the release channel": .announce
+        default: nil
+        }
+        // Once the release steps are current, an old hand-written next step is stale.
+        let text = (release != nil ? hatchNext : nil) ?? e.nextStep ?? hatchNext ?? defaultNext(e)
         return HStack(spacing: Space.m) {
             Image(systemName: "arrow.right.circle.fill").foregroundStyle(Theme.accentInk).font(.system(size: 18))
             VStack(alignment: .leading, spacing: 2) {
@@ -135,6 +152,12 @@ struct PlatePanel<Timeline: View>: View {
                 Text(text).font(.dsBody.weight(.medium)).foregroundStyle(Theme.ink)
             }
             Spacer()
+            if let release {
+                Button { sheet = release } label: {
+                    Label(release == .releasepr ? "Open Release PR…" : "Announce…", systemImage: release == .releasepr ? "arrow.triangle.pull" : "megaphone")
+                }
+                .buttonStyle(.dsPrimary)
+            } else {
             switch e.stage {
             case .picked, .reproducing:
                 Button { sheet = .start } label: { Label("Start Working…", systemImage: "play.fill") }.buttonStyle(.dsPrimary)
@@ -147,6 +170,7 @@ struct PlatePanel<Timeline: View>: View {
                 EmptyView()   // Hatch actions (Flock, squad merge, deploy) are in the page toolbar
             case .shipped, .dropped:
                 Button("Comment Draft…") { sheet = .comment }.buttonStyle(.dsSecondary)
+            }
             }
         }
         .padding(Space.l)

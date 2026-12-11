@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject private var plate = PlateStore.shared
     @ObservedObject private var notifier = Notifier.shared
     @AppStorage("jiraBase") private var jiraBase = ""
+    @AppStorage(releaseChannelKey) private var releaseChannel = ""
 
     var body: some View {
         Form {
@@ -31,6 +32,8 @@ struct SettingsView: View {
             Section("Links") {
                 TextField("Jira base URL", text: $jiraBase, prompt: Text("https://your-site.atlassian.net"))
                 Text("Used for “Open in Jira” when the snapshot has no link for a ticket.").font(.caption).foregroundStyle(.secondary)
+                TextField("Release PRs channel", text: $releaseChannel, prompt: Text("https://your-team.slack.com/archives/…"))
+                Text("Slack channel link for “Open channel” in the Announce sheet. Hidden when empty.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Actions") {
                 LabeledContent("Actions folder") {

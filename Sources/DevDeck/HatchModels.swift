@@ -153,6 +153,7 @@ struct SquadStatus: Decodable {
         var repository: String?
         var base_ref: String?
         var current_sha: String?
+        var created_sha: String?
         var remote_sha: String?
         var drifted: Bool?
         var deployment_supported: Bool?

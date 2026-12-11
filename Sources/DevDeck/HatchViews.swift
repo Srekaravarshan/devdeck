@@ -56,7 +56,7 @@ extension HatchStore {
     func sharedPipeline(_ keys: [String]) -> (key: String, pipeline: HatchPipeline)? {
         keys.compactMap { k -> (String, HatchPipeline)? in
             guard let e = ticket(k), e.status != nil else { return nil }
-            return (k, HatchPipeline(e))
+            return (k, HatchPipeline(e).withRelease(keys, hatch: self))
         }
         .max { a, b in a.1.states.filter { $0 == .done }.count < b.1.states.filter { $0 == .done }.count }
         .map { (key: $0.0, pipeline: $0.1) }
@@ -64,15 +64,18 @@ extension HatchStore {
 }
 
 struct HatchPipeline {
-    enum Step: Int, CaseIterable { case branch, pr, review, squad, staging, release
-        var title: String { ["Branch", "PR", "Review", "Squad", "Staging", "Release"][rawValue] }
+    /// Release PR and Announce follow the squad merge: the squad line → release PR is opened, then
+    /// posted to the release channel (see `withRelease`, which fills them from the desk and the plate).
+    enum Step: Int, CaseIterable { case branch, pr, review, squad, releasePR, announce, staging, release
+        var title: String { ["Branch", "PR", "Review", "Squad", "Release PR", "Announce", "Staging", "Release"][rawValue] }
     }
+    static let stepCount = Step.allCases.count
     enum StepState { case done, current, blocked, failed, running, todo }
     struct Blocker { var kind: ProbeResult.Kind; var text: String }
 
-    var states: [StepState] = Array(repeating: .todo, count: 6)
+    var states: [StepState] = Array(repeating: .todo, count: HatchPipeline.stepCount)
     /// One short line per step for the full timeline ("2 of 2 pushed", "#5589 open", "Flock clean").
-    var details: [String] = Array(repeating: "", count: 6)
+    var details: [String] = Array(repeating: "", count: HatchPipeline.stepCount)
     var blocker: Blocker?
     var next: String?
 
@@ -87,25 +90,27 @@ struct HatchPipeline {
         let merged = prs.filter { $0.merged_at != nil || $0.state == "merged" }
         var reached = 0
 
-        if branches.contains(where: { $0.remote_exists == true }) { states[0] = .done; reached = 1 }
-        if !prs.isEmpty { states[1] = open.contains { $0.draft == true } && merged.isEmpty ? .current : .done; reached = 2 }
+        let B = Step.branch.rawValue, P = Step.pr.rawValue, R = Step.review.rawValue, Q = Step.squad.rawValue
+        let D = Step.staging.rawValue, L = Step.release.rawValue
+        if branches.contains(where: { $0.remote_exists == true }) { states[B] = .done; reached = B + 1 }
+        if !prs.isEmpty { states[P] = open.contains { $0.draft == true } && merged.isEmpty ? .current : .done; reached = P + 1 }
 
         let flocks = open.compactMap(\.flock)
         let blocking = flocks.reduce(0) { $0 + ($1.blocking_findings ?? 0) }
         if !open.isEmpty || !merged.isEmpty {
             if blocking > 0 || flocks.contains(where: { $0.state == "changes_requested" }) {
-                states[2] = .blocked
+                states[R] = .blocked
                 blocker = Blocker(kind: .partial, text: "\(blocking) blocking Flock finding\(blocking == 1 ? "" : "s")")
                 if open.contains(where: \.flockBehindHead) { next = "Re-verify Flock" }
             } else if flocks.contains(where: { ["reviewing", "reverifying"].contains($0.state ?? "") }) {
-                states[2] = .running
+                states[R] = .running
             } else if open.contains(where: { $0.flockBehindHead || $0.flock?.state == "stale" }) {
-                states[2] = .current
+                states[R] = .current
                 next = "Re-verify Flock"
             } else if !merged.isEmpty || (!flocks.isEmpty && flocks.allSatisfy { $0.state == "clean" }) {
-                states[2] = .done; reached = 3
+                states[R] = .done; reached = R + 1
             } else {
-                states[2] = .current
+                states[R] = .current
                 next = flocks.contains { $0.state == "not_reviewed" } ? "Start Flock review" : nil
             }
         }
@@ -114,29 +119,29 @@ struct HatchPipeline {
         }
 
         let onSquad = !(s.squad_branches ?? []).isEmpty || merged.contains { $0.base?.hasPrefix("sse-squad-") == true }
-        if onSquad { states[3] = .done; reached = 4 }
+        if onSquad { states[Q] = .done; reached = Q + 1 }
 
         let deploys = s.deployments ?? []
-        if deploys.contains(where: { ["queued", "running", "prepared"].contains($0.outcome ?? "") }) { states[4] = .running }
-        else if deploys.contains(where: { $0.outcome == "succeeded" }) { states[4] = .done; reached = 5 }
+        if deploys.contains(where: { ["queued", "running", "prepared"].contains($0.outcome ?? "") }) { states[D] = .running }
+        else if deploys.contains(where: { $0.outcome == "succeeded" }) { states[D] = .done; reached = D + 1 }
         else if let d = deploys.first, ["failed", "unstable", "aborted"].contains(d.outcome ?? "") {
-            states[4] = .failed
+            states[D] = .failed
             blocker = blocker ?? Blocker(kind: .error, text: "Deploy \(d.outcome!)" + (d.failure_stage.map { " at \($0)" } ?? ""))
         }
 
         if merged.contains(where: { $0.base?.hasPrefix("release/") == true || $0.base == "master" }) {
-            states[5] = .done; reached = 6
+            states[L] = .done; reached = L + 1
         }
-        if reached < 6, states[reached] == .todo { states[reached] = .current }
+        if reached < Self.stepCount, states[reached] == .todo { states[reached] = .current }
         details = Self.details(s, branches: branches, prs: prs, open: open, merged: merged, blocking: blocking)
         if next == nil {
             next = switch reached {
-            case 0: "Push the branch"
-            case 1: "Push & open PR"
-            case 3: "Merge into a squad line"
-            case 4: "Deploy the squad line"
-            case 5: "Release-merge"
-            default: nil
+            case B: "Push the branch"
+            case P: "Push & open PR"
+            case Q: "Merge into a squad line"
+            case Step.releasePR.rawValue: "Open the release PR"
+            case Step.announce.rawValue: "Post to the release channel"
+            default: nil   // release managers merge release PRs
             }
         }
     }
@@ -145,7 +150,8 @@ struct HatchPipeline {
 extension HatchPipeline {
     private static func details(_ s: TicketStatus, branches: [TicketStatus.Branch], prs: [PullRequest],
                                 open: [PullRequest], merged: [PullRequest], blocking: Int) -> [String] {
-        var d = Array(repeating: "", count: 6)
+        var d = Array(repeating: "", count: stepCount)
+        let D = Step.staging.rawValue, L = Step.release.rawValue
         let pushed = branches.filter { $0.remote_exists == true }.count
         d[0] = branches.isEmpty ? "No branch yet"
             : pushed == branches.count ? (branches.count == 1 ? "Pushed" : "\(pushed) branches pushed")
@@ -179,12 +185,12 @@ extension HatchPipeline {
 
         if let dep = s.deployments?.first {
             let outcome = (dep.outcome ?? "unknown").replacingOccurrences(of: "_", with: " ").capitalized
-            d[4] = outcome + (dep.target_name.map { " on \($0)" } ?? "")
-            if let f = dep.failure_stage, ["failed", "unstable", "aborted"].contains(dep.outcome ?? "") { d[4] += " at \(f)" }
-        } else { d[4] = "Not deployed" }
+            d[D] = outcome + (dep.target_name.map { " on \($0)" } ?? "")
+            if let f = dep.failure_stage, ["failed", "unstable", "aborted"].contains(dep.outcome ?? "") { d[D] += " at \(f)" }
+        } else { d[D] = "Not deployed" }
 
-        if let base = merged.compactMap(\.base).first(where: { $0.hasPrefix("release/") || $0 == "master" }) { d[5] = "Merged into \(base)" }
-        else { d[5] = "Not released" }
+        if let base = merged.compactMap(\.base).first(where: { $0.hasPrefix("release/") || $0 == "master" }) { d[L] = "Merged into \(base)" }
+        else { d[L] = "Not released" }
         return d
     }
 }
@@ -496,7 +502,7 @@ struct HatchHomeView: View {
     ]
 
     var body: some View {
-        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0), title: ticketTitle($0.key)) }
+        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0).withRelease([$0.key], hatch: hatch), title: ticketTitle($0.key)) }
         HatchListPage(title: "My work") {
             DataTable(noun: "ticket", rows: rows, total: rows.count,
                       search: { [$0.id, $0.summary, $0.jira, $0.entry.branch ?? "", $0.next].joined(separator: " ") },
@@ -588,6 +594,8 @@ struct TicketView: View {
     @State private var threads: [Int: PRComments] = [:]
     @State private var prSheet = false
     @State private var mergeSheet = false
+    @State private var releasePRSheet = false
+    @State private var announceSheet = false
     @State private var reviewMessage = false
     @State private var flockAsk: FlockAsk?
 
@@ -597,7 +605,7 @@ struct TicketView: View {
         let branches = s?.currentBranches ?? []
         let together = DeskStore.shared.fixedTogether(with: key)
         let shared = together.count > 1 ? hatch.sharedPipeline(together.map(\.key)) : nil
-        let p = shared?.pipeline ?? HatchPipeline(entry)
+        let p = shared?.pipeline ?? HatchPipeline(entry).withRelease(together.isEmpty ? [key] : together.map(\.key), hatch: hatch)
         let onPlate = plate.isOnPlate(key)
         let hasPanel = plate.entry(key) != nil   // PlatePanel also draws for shipped / dropped entries
         let tracked = hatch.ticket(key) != nil
@@ -740,6 +748,8 @@ struct TicketView: View {
                 Button("Start Flock Review…") { flockAsk = .start(key, repo: nil) }
                 Button("Re-verify Flock…") { flockAsk = .recheck(key, repo: nil) }
                 Button("Merge into Squad Line…") { mergeSheet = true }
+                Button("Open Release PR…") { releasePRSheet = true }
+                Button("Announce Release PR…") { announceSheet = true }
                 Divider()
                 Button("Copy Review Message…") { reviewMessage = true }
             } label: {
@@ -750,6 +760,8 @@ struct TicketView: View {
                 case "Re-verify Flock": flockAsk = .recheck(key, repo: nil)
                 case "Merge into a squad line": mergeSheet = true
                 case "Push & open PR", "Push the branch": prSheet = true
+                case "Open the release PR": releasePRSheet = true
+                case "Post to the release channel": announceSheet = true
                 default: store.selectedActionID = HatchNav.squad   // deploy / release happen on the line
                 }
             }
@@ -761,6 +773,8 @@ struct TicketView: View {
         }
         .sheet(isPresented: $prSheet) { PRSheet(key: key, sources: entry.sources) }
         .sheet(isPresented: $mergeSheet) { SquadMergeSheet(line: nil, preset: [key]) }
+        .sheet(isPresented: $releasePRSheet) { ReleasePRSheet(keys: fixKeys) }
+        .sheet(isPresented: $announceSheet) { AnnounceSheet(keys: fixKeys) }
         .sheet(isPresented: $reviewMessage) { ReviewMessageSheet(key: key, status: s) }
         .alert(flockAsk?.title ?? "", isPresented: Binding(get: { flockAsk != nil }, set: { if !$0 { flockAsk = nil } }),
                presenting: flockAsk) { ask in
@@ -774,6 +788,12 @@ struct TicketView: View {
         } message: { ask in
             Text(ask.message)
         }
+    }
+
+    /// This ticket and any fixed in the same PR: they share one release PR and one post.
+    private var fixKeys: [String] {
+        let g = DeskStore.shared.fixedTogether(with: key).map(\.key)
+        return g.isEmpty ? [key] : g
     }
 
     /// The timeline, plus a line naming the other tickets when one PR fixes several.

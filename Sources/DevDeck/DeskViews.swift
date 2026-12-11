@@ -69,8 +69,12 @@ struct DeskReleaseTicket: Decodable, Identifiable, Hashable {
     var branch: String?
     var notes: String?
     var url: String?
-    var prs: [DeskPR]?
+    var prs: [DeskPR]?               // the ticket PR(s), into the squad line
     var checks: [DeskCheck]?
+    /// The squad line the ticket was merged into (`sse-squad-<squad>/<name>`).
+    var squadLine: String?
+    /// The promotion PR(s) from the squad line into this release branch: the ones that get announced.
+    var releasePrs: [DeskPR]?
     var id: String { key }
 }
 
