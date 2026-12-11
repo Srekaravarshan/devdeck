@@ -478,15 +478,20 @@ enum Stack: String, CaseIterable {
 }
 
 extension DeskStore {
-    /// Bugs from the snapshot's backlog (type Bug), its testing records, and live release tickets, merged by key.
+    /// Bugs from the snapshot's backlog (type Bug) and live release tickets, merged by key.
     /// The desk's testing record wins; old local triage only fills gaps until it's migrated.
     func pool(triage: [String: TriageEdit]) -> [PoolBug] {
         var keys: [String] = []
         var seen = Set<String>()
         func add(_ k: String) { if seen.insert(k).inserted { keys.append(k) } }
         for b in backlog where (b.type ?? "Bug").localizedCaseInsensitiveContains("bug") { add(b.key) }
-        // A testing record that only says the stack is a label, not a reason to list the bug.
-        for (k, t) in testing.sorted(by: { $0.key < $1.key }) where [t.area, t.effort, t.setup, t.fix, t.fixNote].contains(where: { $0 != nil }) { add(k) }
+        // The backlog is the open Jira tickets, so once it's synced a testing record alone doesn't list a bug:
+        // a ticket that was closed or cancelled drops out of the backlog but keeps its testing record.
+        // Before the first backlog sync, testing records stand in for it. (A record that only says the
+        // stack is a label, not a reason to list the bug.)
+        if backlog.isEmpty {
+            for (k, t) in testing.sorted(by: { $0.key < $1.key }) where [t.area, t.effort, t.setup, t.fix, t.fixNote].contains(where: { $0 != nil }) { add(k) }
+        }
         for (_, t) in liveReleaseTickets { add(t.key) }
         return keys.map { ticket($0, triage: triage) }
     }

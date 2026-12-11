@@ -11,11 +11,16 @@ struct MainView: View {
         NavigationSplitView {
             SidebarView()
         } detail: {
-            detail
-                // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
-                .textSelection(.enabled)
-                .safeAreaInset(edge: .top, spacing: 0) { ShellBanner() }
-                .safeAreaInset(edge: .bottom, spacing: 0) { DrawerStrip() }
+            // Plain stacking, not safe-area insets: a table's scroll view recomputes its content insets whenever a
+            // safe-area inset is re-applied (every status probe redraws this view), which moved the rows up and down.
+            VStack(spacing: 0) {
+                ShellBanner()
+                detail
+                    // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
+                    .textSelection(.enabled)
+                    .frame(maxHeight: .infinity)
+                DrawerStrip()
+            }
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
