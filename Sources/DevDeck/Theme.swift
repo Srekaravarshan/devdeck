@@ -95,6 +95,9 @@ struct Tag {
     static let red = Tag(fill: Color(light: 0xFCE8E6, dark: 0x3A1F1D), ink: Color(light: 0xA8302A, dark: 0xF08A84))
     static let blue = Tag(fill: Color(light: 0xE5EFF9, dark: 0x1C2A3A), ink: Color(light: 0x1F5E9E, dark: 0x7DB3EE))
     static let grey = Tag(fill: Color(light: 0xEFEFED, dark: 0x2A2A2A), ink: Color(light: 0x5F5E5A, dark: 0xA9A9A6))
+    static let yellow = Tag(fill: Color(light: 0xFBF3D5, dark: 0x332C14), ink: Color(light: 0x7A5D00, dark: 0xE3C65E))
+    static let purple = Tag(fill: Color(light: 0xF0E9F8, dark: 0x2B2236), ink: Color(light: 0x6440A0, dark: 0xC3A4EE))
+    static let pink = Tag(fill: Color(light: 0xFBE8F1, dark: 0x382030), ink: Color(light: 0x9C2E66, dark: 0xF09AC4))
 }
 
 // MARK: - Status

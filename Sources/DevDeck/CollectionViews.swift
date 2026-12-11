@@ -10,19 +10,11 @@ extension DeskNav {
 }
 
 /// One ticket of a collection as a table row.
-struct CollectionRow: Identifiable {
+struct CollectionRow: TicketRow {
     let rank: Int
-    let key: String
-    let title: String
     let note: String
-    let jiraStatus: String
-    let effort: Effort?
-    let labels: [String]
-    let url: String?
-    var id: String { key }
-    var keySort: Int { Int(key.split(separator: "-").last ?? "") ?? 0 }
-    var effortSort: Int { effort.flatMap { Effort.allCases.firstIndex(of: $0) } ?? 9 }
-    var labelText: String { labels.joined(separator: " ") }
+    let facts: PoolBug
+    var id: String { facts.key }
 }
 
 struct CollectionPageView: View {
@@ -32,20 +24,17 @@ struct CollectionPageView: View {
     @EnvironmentObject private var store: ActionStore
     @State private var selection = Set<String>()
 
-    static let sortKeys: [SortKey<CollectionRow>] = [
-        SortKey("rank", "Rank", \CollectionRow.rank), SortKey("key", "Key", \CollectionRow.keySort),
-        SortKey("title", "Title", \CollectionRow.title), SortKey("note", "Change", \CollectionRow.note),
-        SortKey("status", "Jira", \CollectionRow.jiraStatus), SortKey("effort", "Effort", \CollectionRow.effortSort),
-        SortKey("labels", "Labels", \CollectionRow.labelText),
+    static let sortKeys: [SortKey<CollectionRow>] = TicketColumns.sortKeys() + [
+        SortKey("rank", "Rank", \CollectionRow.rank), SortKey("note", "Change", \CollectionRow.note),
     ]
 
     var body: some View {
         let work = desk.work.first { $0.id == id }
         let rows = Self.rows(work, pool: desk.pool(triage: plate.triage))
         DataTable(noun: "ticket", rows: rows, total: rows.count,
-                  search: { "\($0.key) \($0.title) \($0.note) \($0.jiraStatus) \($0.labelText)" },
+                  search: { "\($0.id) \($0.facts.title) \($0.note) \($0.facts.jiraStatus ?? "") \($0.facts.labels.joined(separator: " "))" },
                   sortKeys: Self.sortKeys, defaultSort: "rank:a", sortStorage: "collection.\(id).sortKeys", selection: $selection,
-                  primary: open, columns: columns) {
+                  primary: open, marks: { $0.keys }, columns: columns) {
             if let first = work?.notes?.split(separator: "\n").first {
                 Text(String(first)).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(2)
             }
@@ -54,7 +43,7 @@ struct CollectionPageView: View {
         } menu: { keys in
             Button("Open") { if let k = keys.first { open(k) } }.disabled(keys.count != 1)
             Button("Open in Jira") { for k in keys { openJira(k, rows: rows) } }
-            Button("Copy Keys") { copy(rows.filter { keys.contains($0.key) }.map(\.key).joined(separator: " ")) }
+            Button("Copy Keys") { copy(rows.filter { keys.contains($0.id) }.map(\.id).joined(separator: " ")) }
         } empty: {
             EmptyStateView(systemImage: "list.number", title: "Nothing in this collection",
                            message: "Collections are optional and Claude-made: ask a Claude session with the desk skill to rank tickets into one (a work item of kind \"collection\").")
@@ -68,10 +57,7 @@ struct CollectionPageView: View {
         let items = work.items ?? (work.tickets ?? []).map { DeskCollectionItem(key: $0) }
         let byKey = Dictionary(pool.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         return items.enumerated().map { i, item in
-            let bug = byKey[item.key]
-            return CollectionRow(rank: i + 1, key: item.key, title: bug?.title ?? ticketTitle(item.key), note: item.note ?? "",
-                                 jiraStatus: bug?.jiraStatus ?? "", effort: item.effort.flatMap(Effort.init(rawValue:)) ?? bug?.effort,
-                                 labels: item.labels ?? [], url: bug?.url)
+            CollectionRow(rank: i + 1, note: item.note ?? "", facts: byKey[item.key] ?? DeskStore.shared.ticket(item.key))
         }
     }
 
@@ -80,7 +66,7 @@ struct CollectionPageView: View {
     }
 
     private func openJira(_ key: String, rows: [CollectionRow]) {
-        if let link = rows.first(where: { $0.key == key })?.url.flatMap({ URL(string: $0) }) ?? jiraURL(key) { NSWorkspace.shared.open(link) }
+        if let link = rows.first(where: { $0.id == key })?.facts.url.flatMap({ URL(string: $0) }) ?? jiraURL(key) { NSWorkspace.shared.open(link) }
     }
 
     @TableColumnBuilder<CollectionRow, KeyPathComparator<CollectionRow>>
@@ -89,25 +75,11 @@ struct CollectionPageView: View {
             Text(verbatim: "\(r.rank)").font(.dsSmall).monospacedDigit().foregroundStyle(Theme.ink3)
         }
         .width(min: 44, ideal: 48, max: 56)
-        TableColumn(h("Title", \CollectionRow.title), value: \CollectionRow.title) { r in
-            TicketLabel(key: r.key, title: r.title)
-        }
-        .width(min: 200, ideal: 340)
+        TicketColumns.lead(h)
         TableColumn(h("Change", \CollectionRow.note), value: \CollectionRow.note) { r in
             Text(r.note).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1).help(r.note)
         }
         .width(min: 140, ideal: 240)
-        TableColumn(h("Jira", \CollectionRow.jiraStatus), value: \CollectionRow.jiraStatus) { r in
-            if r.jiraStatus.isEmpty { Text("—").foregroundStyle(Theme.ink3) } else { Pill(text: r.jiraStatus, tag: jiraTag(r.jiraStatus)) }
-        }
-        .width(min: 70, ideal: 100)
-        TableColumn(h("Effort", \CollectionRow.effortSort), value: \CollectionRow.effortSort) { r in
-            if let e = r.effort { EffortPill(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) }
-        }
-        .width(min: 56, ideal: 72)
-        TableColumn(h("Labels", \CollectionRow.labelText), value: \CollectionRow.labelText) { r in
-            HStack(spacing: 4) { ForEach(r.labels, id: \.self) { Pill(text: $0) } }.help(r.labels.joined(separator: ", "))
-        }
-        .width(min: 120, ideal: 260)
+        TicketColumns.details(h)
     }
 }

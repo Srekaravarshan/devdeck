@@ -517,14 +517,11 @@ struct HatchListPage<Content: View, Tools: View>: View {
 }
 
 /// One My work ticket as a table row, with sortable values.
-struct TicketRowModel: Identifiable {
+struct TicketRowModel: TicketRow {
     let entry: HatchStore.TicketEntry
     let pipeline: HatchPipeline
+    let facts: PoolBug
     var id: String { entry.key }
-    var keySort: Int { Int(entry.key.split(separator: "-").last ?? "") ?? 0 }
-    var summary: String { entry.status?.ticket?.summary ?? entry.branch ?? "" }
-    var title: String
-    var jira: String { entry.status?.ticket?.status ?? "" }
     /// Steps done, so further-along tickets sort later.
     var progress: Int { pipeline.states.filter { $0 == .done }.count }
     var next: String { pipeline.blocker?.text ?? pipeline.next ?? "" }
@@ -540,19 +537,18 @@ struct HatchHomeView: View {
     @State private var starting = false
     @State private var selection = Set<String>()
 
-    static let sortKeys: [SortKey<TicketRowModel>] = [
-        SortKey("key", "Ticket", \TicketRowModel.keySort), SortKey("summary", "Summary", \TicketRowModel.title),
-        SortKey("jira", "Jira", \TicketRowModel.jira), SortKey("progress", "Pipeline", \TicketRowModel.progress),
-        SortKey("next", "Next", \TicketRowModel.nextSort),
+    static let sortKeys: [SortKey<TicketRowModel>] = TicketColumns.sortKeys() + [
+        SortKey("progress", "Pipeline", \TicketRowModel.progress), SortKey("next", "Next", \TicketRowModel.nextSort),
     ]
 
     var body: some View {
-        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0).withRelease([$0.key], hatch: hatch), title: ticketTitle($0.key)) }
+        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0).withRelease([$0.key], hatch: hatch),
+                                                      facts: DeskStore.shared.ticket($0.key, jiraStatus: $0.status?.ticket?.status)) }
         HatchListPage(title: "My work") {
             DataTable(noun: "ticket", rows: rows, total: rows.count,
-                      search: { [$0.id, $0.summary, $0.jira, $0.entry.branch ?? "", $0.next].joined(separator: " ") },
+                      search: { [$0.id, $0.facts.title, $0.facts.jiraStatus ?? "", $0.entry.branch ?? "", $0.next].joined(separator: " ") },
                       sortKeys: Self.sortKeys, defaultSort: "next:a,key:d", sortStorage: "mywork.sortKeys", selection: $selection,
-                      primary: { store.selectedActionID = HatchNav.ticket($0) }, columns: columns) {
+                      primary: { store.selectedActionID = HatchNav.ticket($0) }, marks: { $0.keys }, columns: columns) {
                 EmptyView()
             } menu: { keys in
                 Button("Open") { if let k = keys.first { store.selectedActionID = HatchNav.ticket(k) } }.disabled(keys.count != 1)
@@ -587,18 +583,7 @@ struct HatchHomeView: View {
 
     @TableColumnBuilder<TicketRowModel, KeyPathComparator<TicketRowModel>>
     private func columns(_ h: SortHeader<TicketRowModel>) -> some TableColumnContent<TicketRowModel, KeyPathComparator<TicketRowModel>> {
-        TableColumn(h("Ticket", \TicketRowModel.keySort), value: \TicketRowModel.keySort) { r in
-            VStack(alignment: .leading, spacing: 2) {
-                Text(r.title).font(.dsBody.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(verbatim: r.entry.loading && r.title == r.id ? "\(r.id) · Loading…" : [r.id, r.entry.error?.sentence].compactMap { $0 }.joined(separator: " · "))
-                    .font(.dsCaption.monospaced()).foregroundStyle(Theme.ink3).lineLimit(1)
-            }
-        }
-        .width(min: 180, ideal: 320)
-        TableColumn(h("Jira", \TicketRowModel.jira), value: \TicketRowModel.jira) { r in
-            if r.jira.isEmpty { Text("—").foregroundStyle(Theme.ink3) } else { JiraPill(status: r.jira) }
-        }
-        .width(min: 110, ideal: 130)
+        TicketColumns.lead(h)
         TableColumn(h("Pipeline", \TicketRowModel.progress), value: \TicketRowModel.progress) { r in PipelineView(pipeline: r.pipeline).frame(width: PipelineView.width) }.width(min: PipelineView.width + 10, ideal: PipelineView.width + 10)
         TableColumn(h("Next", \TicketRowModel.nextSort), value: \TicketRowModel.nextSort) { r in
             HStack(spacing: 6) {
@@ -607,7 +592,9 @@ struct HatchHomeView: View {
                     Text(b.text).foregroundStyle(b.kind.tag.ink)
                 } else if let n = r.pipeline.next {
                     Text(n).foregroundStyle(Theme.ink2)
-                } else if r.entry.status == nil, !r.entry.loading, r.entry.error == nil {
+                } else if let e = r.entry.error?.sentence {
+                    Text(e).foregroundStyle(Tag.red.ink)
+                } else if r.entry.status == nil, !r.entry.loading {
                     Text("Not loaded").foregroundStyle(Theme.ink3)
                 }
                 if r.entry.loading { ProgressView().controlSize(.mini) }
@@ -615,6 +602,7 @@ struct HatchHomeView: View {
             .font(.dsSmall).lineLimit(1)
         }
         .width(min: 140, ideal: 280)
+        TicketColumns.details(h)
     }
 
     private func add() { hatch.addTicket(newKey); newKey = ""; adding = false }

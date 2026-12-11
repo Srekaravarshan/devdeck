@@ -47,17 +47,15 @@ struct ReleasePageView: View {
         }
     }
 
-    static let sortKeys: [SortKey<ReleaseRowModel>] = [
-        SortKey("ticket", "Ticket", \ReleaseRowModel.title), SortKey("stage", "Stage", \ReleaseRowModel.progress),
-        SortKey("jira", "Jira", \ReleaseRowModel.jiraStatus), SortKey("gate", "Gate", \ReleaseRowModel.gateSort),
-        SortKey("key", "Key", \ReleaseRowModel.id),
+    static let sortKeys: [SortKey<ReleaseRowModel>] = TicketColumns.sortKeys() + [
+        SortKey("stage", "Stage", \ReleaseRowModel.progress), SortKey("gate", "Gate", \ReleaseRowModel.gateSort),
     ]
 
     private func table(_ rows: [ReleaseRowModel], total: Int) -> some View {
         DataTable(noun: "row", rows: rows, total: total,
                   search: { r in (r.tickets.flatMap { [$0.key, ticketTitle($0.key), $0.branch ?? ""] }).joined(separator: " ") },
                   sortKeys: Self.sortKeys, defaultSort: "stage:a,key:a", sortStorage: "release.sortKeys", selection: $selection,
-                  primary: { k in open(k) },
+                  primary: { k in open(k) }, marks: { $0.keys },
                   columns: columns) {
             EmptyView()
         } menu: { ids in
@@ -78,10 +76,7 @@ struct ReleasePageView: View {
 
     @TableColumnBuilder<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>>
     private func columns(_ h: SortHeader<ReleaseRowModel>) -> some TableColumnContent<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>> {
-        TableColumn(h("Ticket", \ReleaseRowModel.title), value: \ReleaseRowModel.title) { r in ticketCell(r) }
-            .width(min: 200, ideal: 260)
-        TableColumn(h("Jira", \ReleaseRowModel.jiraStatus), value: \ReleaseRowModel.jiraStatus) { r in jiraCell(r) }
-            .width(min: 110, ideal: 120)
+        TicketColumns.lead(h)
         TableColumn(h("Stage", \ReleaseRowModel.progress), value: \ReleaseRowModel.progress) { r in stageCell(r) }
             .width(min: PipelineView.width + 10, ideal: PipelineView.width + 10)
         TableColumn("Squad PR") { r in prCell(r.squadPRs, muted: r.squadMerged, line: r.line.map { "Ticket PR into \($0)" }) }
@@ -90,27 +85,7 @@ struct ReleasePageView: View {
             .width(min: 80, ideal: 95)
         TableColumn(h("Gate", \ReleaseRowModel.gateSort), value: \ReleaseRowModel.gateSort) { r in gateCell(r) }
             .width(min: 60, ideal: 90)
-    }
-
-    private func ticketCell(_ r: ReleaseRowModel) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if r.tickets.count > 1 {
-                Label("Fixed together", systemImage: "link").font(.dsCaption).foregroundStyle(Theme.ink3)
-            }
-            ForEach(r.tickets) { t in TicketLabel(key: t.key, title: t.title) }
-        }
-        .padding(.vertical, 3)
-    }
-
-    /// Jira status per ticket, lined up with the titles in the Ticket column (the key itself links to Jira).
-    private func jiraCell(_ r: ReleaseRowModel) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if r.tickets.count > 1 { Text(" ").font(.dsCaption) }   // lines up with the titles under "Fixed together"
-            ForEach(r.tickets) { t in
-                Group { if let s = t.jiraStatus { JiraPill(status: s) } else { Text("—").foregroundStyle(Theme.ink3) } }
-                    .frame(height: 30, alignment: .leading)
-            }
-        }
+        TicketColumns.details(h)
     }
 
     @ViewBuilder private func stageCell(_ r: ReleaseRowModel) -> some View {
@@ -254,9 +229,11 @@ struct ReleasePageView: View {
 
 /// One release-page row: a fix group (tickets fixed in one PR or branch), usually a single ticket.
 @MainActor
-struct ReleaseRowModel: Identifiable {
+struct ReleaseRowModel: TicketRow {
     let id: String                 // the first ticket's key
-    let tickets: [DeskReleaseTicket]
+    nonisolated let tickets: [DeskReleaseTicket]
+    nonisolated let facts: PoolBug // the first ticket's record (shared columns)
+    nonisolated var keys: [String] { tickets.map(\.key) }
     let pipeline: HatchPipeline?
     let pipelineKey: String?
     let title: String
@@ -275,6 +252,7 @@ struct ReleaseRowModel: Identifiable {
     init(_ g: [DeskReleaseTicket], release r: DeskRelease, pipeline shared: (key: String, pipeline: HatchPipeline)?, plate: PlateStore) {
         id = g[0].key
         tickets = g
+        facts = DeskStore.shared.ticket(g[0].key)
         pipeline = shared?.pipeline
         pipelineKey = shared?.key
         title = g.map { ticketTitle($0.key) }.joined(separator: " · ")

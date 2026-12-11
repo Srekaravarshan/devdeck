@@ -267,6 +267,50 @@ enum DeskEdit {
         return root.serialized()
     }
 
+    /// Adds mark `id` to each key's list in `marks` (or removes it); a key left with none is dropped.
+    static func setMark(_ data: Data, id: String, on: Bool, keys: [String], now: Date = Date()) throws -> Data {
+        var root = try DeskJSON.parse(data)
+        var marks = root["marks"] ?? .object([])
+        for key in keys {
+            var ids: [DeskJSON] = { if case .array(let a) = marks[key] ?? .array([]) { return a }; return [] }()
+            ids.removeAll { $0 == .string(id) }
+            if on { ids.append(.string(id)) }
+            marks[key] = ids.isEmpty ? nil : .array(ids)
+        }
+        root["marks"] = marks
+        root["exportedAt"] = .string(stamp(now))
+        return root.serialized()
+    }
+
+    /// Adds a mark definition, or renames / recolours the one with this id.
+    static func saveMarkDef(_ data: Data, id: String, name: String, color: String, now: Date = Date()) throws -> Data {
+        var root = try DeskJSON.parse(data)
+        var defs: [DeskJSON] = { if case .array(let a) = root["markDefs"] ?? .array([]) { return a }; return [] }()
+        let def = DeskJSON.object([("id", .string(id)), ("name", .string(name)), ("color", .string(color))])
+        if let i = defs.firstIndex(where: { $0["id"] == .string(id) }) { defs[i] = def } else { defs.append(def) }
+        root["markDefs"] = .array(defs)
+        root["exportedAt"] = .string(stamp(now))
+        return root.serialized()
+    }
+
+    /// Removes a mark definition and the mark from every ticket.
+    static func deleteMarkDef(_ data: Data, id: String, now: Date = Date()) throws -> Data {
+        var root = try DeskJSON.parse(data)
+        if case .array(var defs) = root["markDefs"] ?? .array([]) {
+            defs.removeAll { $0["id"] == .string(id) }
+            root["markDefs"] = .array(defs)
+        }
+        if case .object(let kv) = root["marks"] ?? .object([]) {
+            root["marks"] = .object(kv.compactMap { key, v in
+                guard case .array(var ids) = v else { return (key, v) }
+                ids.removeAll { $0 == .string(id) }
+                return ids.isEmpty ? nil : (key, .array(ids))
+            })
+        }
+        root["exportedAt"] = .string(stamp(now))
+        return root.serialized()
+    }
+
     private static func newTicket(_ key: String, _ i: TicketInfo) -> DeskJSON {
         var t = DeskJSON.object([("key", .string(key))])
         t["title"] = i.title.map(DeskJSON.string)

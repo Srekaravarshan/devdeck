@@ -53,13 +53,7 @@ struct BugPoolView: View {
     @State private var dupFor: [String]?
     @State private var dupOf = ""
 
-    static let sortKeys: [SortKey<PoolBug>] = [
-        SortKey("priority", "Priority", \PoolBug.prioritySort), SortKey("key", "Key", \PoolBug.keySort), SortKey("title", "Title", \PoolBug.title),
-        SortKey("area", "Area", \PoolBug.areaSort), SortKey("jira", "Jira", \PoolBug.jiraSort), SortKey("age", "Age", \PoolBug.ageSort),
-        SortKey("effort", "Effort", \PoolBug.effortSort), SortKey("fix", "Fix", \PoolBug.fixSort), SortKey("prs", "PRs", \PoolBug.prSort),
-        SortKey("labels", "Labels", \PoolBug.labelSort), SortKey("plate", "Plate", \PoolBug.plateOrder),
-        SortKey("stack", "Stack", \PoolBug.stackSort),
-    ]
+    static let sortKeys: [SortKey<PoolBug>] = TicketColumns.sortKeys()
 
     var body: some View {
         let all = desk.pool(triage: plate.triage)
@@ -68,7 +62,7 @@ struct BugPoolView: View {
                   sortKeys: Self.sortKeys, defaultSort: "priority:a,key:a", sortStorage: "pool.sortKeys", selection: $selection,
                   group: group == .none ? nil : groupKey, groupOrder: groupOrder,
                   primary: { k in if plate.isOnPlate(k) { store.selectedActionID = AreaNav.item(k) } else { openJira(k) } },
-                  columns: columns
+                  marks: { $0.keys }, columns: columns
         ) {
             ForEach(PoolView.allCases) { v in
                 let n = all.filter(v.matches).count
@@ -136,43 +130,12 @@ struct BugPoolView: View {
 
     @TableColumnBuilder<PoolBug, KeyPathComparator<PoolBug>>
     private func columns(_ h: SortHeader<PoolBug>) -> some TableColumnContent<PoolBug, KeyPathComparator<PoolBug>> {
-        TableColumn(h("Pri", \PoolBug.prioritySort), value: \PoolBug.prioritySort) { b in PriorityMark(priority: b.priority) }.width(min: 44, ideal: 52)
-        TableColumn(h("Title", \PoolBug.title), value: \PoolBug.title) { b in
-            HStack(spacing: 6) {
-                TicketLabel(key: b.key, title: b.title)
-                if let d = b.duplicateOf, !d.isEmpty { TagPill(text: "dup of \(d)", tag: .grey) }
-                if let w = b.waitingOn, !w.isEmpty { TagPill(text: "waiting: \(w)", tag: .orange) }
-            }
-        }
-        .width(min: 200, ideal: 380)
-        Group {
-            TableColumn(h("Stack", \PoolBug.stackSort), value: \PoolBug.stackSort) { b in
-                if let s = b.stack { TagPill(text: s.rawValue, tag: s.tag) } else { Text("—").foregroundStyle(Theme.ink3) }
-            }
-            .width(min: 50, ideal: 60)
-            TableColumn(h("Area", \PoolBug.areaSort), value: \PoolBug.areaSort) { b in Text(b.area ?? "—").font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }
-                .width(min: 60, ideal: 110)
-            TableColumn(h("Jira", \PoolBug.jiraSort), value: \PoolBug.jiraSort) { b in if let s = b.jiraStatus { JiraPill(status: s) } }.width(min: 70, ideal: 96)
-        }
-        TableColumn(h("Labels", \PoolBug.labelSort), value: \PoolBug.labelSort) { b in
-            if b.labels.isEmpty { Text("—").foregroundStyle(Theme.ink3) }
-            else { HStack(spacing: 4) { ForEach(b.labels, id: \.self) { Pill(text: $0) } }.help(b.labels.joined(separator: ", ")) }
-        }
-        .width(min: 90, ideal: 200)
-        TableColumn(h("Age", \PoolBug.ageSort), value: \PoolBug.ageSort) { b in Text(b.ageText).font(.dsSmall).foregroundStyle((b.ageDays ?? 0) > 180 ? Tag.orange.ink : Theme.ink2) }.width(min: 56, ideal: 64)
-        TableColumn(h("Effort", \PoolBug.effortSort), value: \PoolBug.effortSort) { b in if let e = b.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) } }.width(min: 70, ideal: 84)
-        TableColumn(h("Fix", \PoolBug.fixSort), value: \PoolBug.fixSort) { b in FixStatePill(state: b.fix) }.width(min: 64, ideal: 76)
-        TableColumn(h("PRs", \PoolBug.prSort), value: \PoolBug.prSort) { b in PoolPRCell(bug: b) }.width(min: 90, ideal: 170)
-        TableColumn(h("Plate", \PoolBug.plateOrder), value: \PoolBug.plateOrder) { b in
-            if let e = plate.entry(b.key), e.isOpen { PlateStagePill(stage: e.stage) }
-        }
-        .width(min: 60, ideal: 84)
+        TicketColumns.lead(h)
+        TicketColumns.details(h)
     }
 
     private func filtered(_ all: [PoolBug]) -> [PoolBug] {
-        var r = all.filter { view.matches($0) && (!hideOnPlate || !plate.isOnPlate($0.key)) }
-        for i in r.indices { r[i].plateOrder = plate.entry(r[i].key).flatMap { $0.isOpen ? PlateStage.allCases.firstIndex(of: $0.stage) : nil } ?? 99 }
-        return r
+        all.filter { view.matches($0) && (!hideOnPlate || !plate.isOnPlate($0.key)) }
     }
 
     private func groupKey(_ b: PoolBug) -> String {
@@ -195,21 +158,6 @@ struct BugPoolView: View {
     private func openJira(_ key: String) {
         let link = desk.pool(triage: plate.triage).first(where: { $0.key == key })?.url.flatMap { URL(string: $0) } ?? jiraURL(key)
         if let link { NSWorkspace.shared.open(link) }
-    }
-}
-
-private struct PoolPRCell: View {
-    let bug: PoolBug
-    var body: some View {
-        HStack(spacing: 4) {
-            if let pr = bug.prs.first(where: { $0.state == "open" }) ?? bug.prs.first {
-                PRPill(repo: repoShort(pr.repo ?? ""), number: Int(pr.num ?? "") ?? 0,
-                       state: pr.state == "merged" ? .merged : (pr.state == "open" ? .open : .draft), url: pr.url)
-                    .help(bug.prs.map { "\($0.repo ?? "")#\($0.num ?? "") \($0.state ?? "")" }.joined(separator: "\n"))
-            }
-            if bug.prs.count > 1 { Text("+\(bug.prs.count - 1)").font(.dsCaption).foregroundStyle(Theme.ink3) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).clipped()
     }
 }
 
@@ -444,10 +392,9 @@ struct MyPlateView: View {
         Button { store.selectedActionID = DeskNav.bugs } label: { Label("Bug pool", systemImage: "ladybug") }.buttonStyle(.dsSecondary)
     }
 
-    static let sortKeys: [SortKey<PlateRow>] = [
-        SortKey("priority", "Priority", \PlateRow.prioritySort), SortKey("key", "Key", \PlateRow.keySort), SortKey("title", "Title", \PlateRow.title),
-        SortKey("release", "Release", \PlateRow.releaseSort), SortKey("stage", "Stage", \PlateRow.stageSort), SortKey("next", "Next step", \PlateRow.next),
-        SortKey("effort", "Effort", \PlateRow.effortSort), SortKey("age", "Age", \PlateRow.ageSort),
+    static let sortKeys: [SortKey<PlateRow>] = TicketColumns.sortKeys() + [
+        SortKey("stage", "Stage", \PlateRow.stageSort), SortKey("next", "Next step", \PlateRow.next),
+        SortKey("picked", "Picked", \PlateRow.pickedSort),
     ]
 
     private func listPage(_ pool: [String: PoolBug]) -> some View {
@@ -456,7 +403,7 @@ struct MyPlateView: View {
         return DataTable(noun: "item", rows: rows, total: plate.open.count, search: { searchText($0.entry, pool[$0.id]) },
                          sortKeys: Self.sortKeys, defaultSort: "stage:a,priority:a", sortStorage: "plate.sortKeys", selection: $selection,
                          group: { $0.releaseName }, groupOrder: releases.map { $0.name ?? $0.id } + ["Unscheduled"],
-                         primary: { store.selectedActionID = AreaNav.item($0) }, query: $search, columns: columns) {
+                         primary: { store.selectedActionID = AreaNav.item($0) }, query: $search, marks: { $0.keys }, columns: columns) {
             modeControls
         } tools: {
             untrackedMenu
@@ -470,13 +417,11 @@ struct MyPlateView: View {
 
     @TableColumnBuilder<PlateRow, KeyPathComparator<PlateRow>>
     private func columns(_ h: SortHeader<PlateRow>) -> some TableColumnContent<PlateRow, KeyPathComparator<PlateRow>> {
-        TableColumn(h("Pri", \PlateRow.prioritySort), value: \PlateRow.prioritySort) { r in PriorityMark(priority: r.priority) }.width(min: 40, ideal: 48)
-        TableColumn(h("Title", \PlateRow.title), value: \PlateRow.title) { r in TicketLabel(key: r.id, title: r.title) }.width(min: 200, ideal: 420)
-        TableColumn(h("Release", \PlateRow.releaseSort), value: \PlateRow.releaseSort) { r in Text(r.releaseName).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 80, ideal: 130)
+        TicketColumns.lead(h)
         TableColumn(h("Stage", \PlateRow.stageSort), value: \PlateRow.stageSort) { r in PlateStagePill(stage: r.entry.stage) }.width(min: 80, ideal: 100)
         TableColumn(h("Next step", \PlateRow.next), value: \PlateRow.next) { r in Text(r.next).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 100, ideal: 180)
-        TableColumn(h("Effort", \PlateRow.effortSort), value: \PlateRow.effortSort) { r in if let e = r.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) } }.width(min: 64, ideal: 80)
-        TableColumn(h("Age", \PlateRow.ageSort), value: \PlateRow.ageSort) { r in Text(ageText(r.entry.pickedAt)).font(.dsSmall).foregroundStyle(Theme.ink3) }.width(min: 44, ideal: 56)
+        TableColumn(h("Picked", \PlateRow.pickedSort), value: \PlateRow.pickedSort) { r in Text(ageText(r.entry.pickedAt)).font(.dsSmall).foregroundStyle(Theme.ink3).help("Time on your plate") }.width(min: 48, ideal: 60)
+        TicketColumns.details(h)
     }
 
     /// List view's stand-in for the board's "Untracked work" section.
@@ -625,14 +570,10 @@ struct MyPlateView: View {
     }
 
     private func row(_ e: PlateEntry, _ b: PoolBug?) -> PlateRow {
-        let r = desk.release(of: e.key)
-        return PlateRow(entry: e, title: b?.title ?? ticketTitle(e.key), priority: b?.priority, prioritySort: b?.prioritySort ?? 5,
-                        keySort: Int(e.key.split(separator: "-").last ?? "") ?? 0,
-                        releaseName: r.map { $0.name ?? $0.id } ?? "Unscheduled",
-                        releaseSort: r?.cutoffDate?.timeIntervalSince1970 ?? .greatestFiniteMagnitude,
+        let f = b ?? desk.ticket(e.key, triage: plate.triage)
+        return PlateRow(entry: e, facts: f, title: f.title, releaseName: f.releaseName.isEmpty ? "Unscheduled" : f.releaseName,
                         stageSort: PlateStage.allCases.firstIndex(of: e.stage) ?? 99,
-                        next: e.nextStep ?? defaultNext(e), effort: b?.effort, effortSort: b?.effortSort ?? 9,
-                        ageSort: e.pickedAt.timeIntervalSince1970)
+                        next: e.nextStep ?? defaultNext(e), pickedSort: e.pickedAt.timeIntervalSince1970)
     }
 
     @ViewBuilder private var untracked: some View {
@@ -659,20 +600,15 @@ struct MyPlateView: View {
 }
 
 /// One row of the plate's list table, with sortable values precomputed.
-struct PlateRow: Identifiable {
+struct PlateRow: TicketRow {
     let entry: PlateEntry
+    let facts: PoolBug
     var id: String { entry.key }
     let title: String
-    let priority: String?
-    let prioritySort: Int
-    let keySort: Int
     let releaseName: String
-    let releaseSort: Double
     let stageSort: Int
     let next: String
-    let effort: Effort?
-    let effortSort: Int
-    let ageSort: Double
+    let pickedSort: Double
 }
 
 func defaultNext(_ e: PlateEntry) -> String {
@@ -698,14 +634,10 @@ func ageText(_ d: Date) -> String {
 // MARK: - Done this month
 
 /// One shipped plate item as a table row.
-struct DoneRow: Identifiable {
+struct DoneRow: TicketRow {
     let entry: PlateEntry
-    let title: String
-    let release: String
-    let effort: Effort?
+    let facts: PoolBug
     var id: String { entry.key }
-    var keySort: Int { Int(entry.key.split(separator: "-").last ?? "") ?? 0 }
-    var effortSort: Int { effort.flatMap { Effort.allCases.firstIndex(of: $0) } ?? 9 }
     var cycleDays: Double { ((entry.shippedAt ?? Date()).timeIntervalSince(entry.pickedAt) / 86_400).rounded(.up) }
     var shipped: Double { entry.shippedAt?.timeIntervalSince1970 ?? 0 }
 }
@@ -716,26 +648,24 @@ struct DoneThisMonthView: View {
     @EnvironmentObject private var store: ActionStore
     @State private var selection = Set<String>()
 
-    static let sortKeys: [SortKey<DoneRow>] = [
-        SortKey("key", "Key", \DoneRow.keySort), SortKey("title", "Title", \DoneRow.title), SortKey("release", "Release", \DoneRow.release),
-        SortKey("effort", "Effort", \DoneRow.effortSort), SortKey("cycle", "Cycle time", \DoneRow.cycleDays), SortKey("shipped", "Shipped", \DoneRow.shipped),
+    static let sortKeys: [SortKey<DoneRow>] = TicketColumns.sortKeys() + [
+        SortKey("cycle", "Cycle time", \DoneRow.cycleDays), SortKey("shipped", "Shipped", \DoneRow.shipped),
     ]
 
     var body: some View {
         let since = Date().addingTimeInterval(-30 * 86_400)
         let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let rows = plate.entries.filter { $0.stage == .shipped && ($0.shippedAt ?? .distantPast) > since }.map { e in
-            DoneRow(entry: e, title: pool[e.key]?.title ?? ticketTitle(e.key),
-                    release: desk.release(of: e.key).map { $0.name ?? $0.id } ?? "—", effort: pool[e.key]?.effort)
+            DoneRow(entry: e, facts: pool[e.key] ?? desk.ticket(e.key, triage: plate.triage))
         }
-        DataTable(noun: "bug", rows: rows, total: rows.count, search: { "\($0.id) \($0.title) \($0.release)" },
+        DataTable(noun: "bug", rows: rows, total: rows.count, search: { "\($0.id) \($0.facts.title) \($0.facts.releaseName)" },
                   sortKeys: Self.sortKeys, defaultSort: "shipped:d", sortStorage: "done.sortKeys", selection: $selection,
-                  primary: { store.selectedActionID = AreaNav.item($0) }, columns: columns) {
+                  primary: { store.selectedActionID = AreaNav.item($0) }, marks: { $0.keys }, columns: columns) {
             if !rows.isEmpty {
                 HStack(spacing: Space.xl) {
                     stat("\(rows.count)", "shipped")
                     stat(String(format: "%.1fd", rows.map(\.cycleDays).reduce(0, +) / Double(rows.count)), "average cycle time")
-                    stat("\(rows.filter { $0.effort == .E || $0.effort == .EM }.count)", "easy wins")
+                    stat("\(rows.filter { $0.facts.effort == .E || $0.facts.effort == .EM }.count)", "easy wins")
                 }
             }
         } menu: { keys in
@@ -749,14 +679,13 @@ struct DoneThisMonthView: View {
 
     @TableColumnBuilder<DoneRow, KeyPathComparator<DoneRow>>
     private func columns(_ h: SortHeader<DoneRow>) -> some TableColumnContent<DoneRow, KeyPathComparator<DoneRow>> {
-        TableColumn(h("Title", \DoneRow.title), value: \DoneRow.title) { r in TicketLabel(key: r.id, title: r.title) }.width(min: 200, ideal: 420)
-        TableColumn(h("Release", \DoneRow.release), value: \DoneRow.release) { r in Text(r.release).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 80, ideal: 140)
-        TableColumn(h("Effort", \DoneRow.effortSort), value: \DoneRow.effortSort) { r in if let e = r.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) } }.width(min: 64, ideal: 84)
+        TicketColumns.lead(h)
         TableColumn(h("Cycle", \DoneRow.cycleDays), value: \DoneRow.cycleDays) { r in Text(String(format: "%.0fd", r.cycleDays)).font(.dsSmall).foregroundStyle(Theme.ink2) }.width(min: 44, ideal: 60)
         TableColumn(h("Shipped", \DoneRow.shipped), value: \DoneRow.shipped) { r in
             Text(r.entry.shippedAt.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "—").font(.dsSmall).foregroundStyle(Theme.ink3)
         }
         .width(min: 70, ideal: 100)
+        TicketColumns.details(h)
     }
 
     private func stat(_ v: String, _ l: String) -> some View {

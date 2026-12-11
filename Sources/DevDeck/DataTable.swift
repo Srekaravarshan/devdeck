@@ -48,6 +48,9 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
     var group: ((Row) -> String)? = nil
     var groupOrder: [String] = []
     var primary: ((Row.ID) -> Void)? = nil
+    /// Ticket tables: the Jira keys in a row. Turns on the Marks filter and the Marks right-click submenu.
+    var marks: ((Row) -> [String])? = nil
+    @AppStorage private var marksFilter: String
     let columns: (SortHeader<Row>) -> Columns
     @ViewBuilder let filters: Filters
     @ViewBuilder let tools: Tools
@@ -66,7 +69,7 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
     init(noun: String, rows: [Row], total: Int, search: @escaping (Row) -> String,
          sortKeys: [SortKey<Row>], defaultSort: String, sortStorage: String, selection: Binding<Set<String>>,
          group: ((Row) -> String)? = nil, groupOrder: [String] = [], primary: ((Row.ID) -> Void)? = nil,
-         query: Binding<String>? = nil,
+         query: Binding<String>? = nil, marks: ((Row) -> [String])? = nil,
          @ViewBuilder columns: @escaping (SortHeader<Row>) -> Columns,
          @ViewBuilder filters: () -> Filters = { EmptyView() },
          @ViewBuilder tools: () -> Tools = { EmptyView() },
@@ -79,6 +82,8 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
         _storedSort = AppStorage(wrappedValue: defaultSort, sortStorage)
         _selection = selection
         self.group = group; self.groupOrder = groupOrder; self.primary = primary; externalQuery = query
+        self.marks = marks
+        _marksFilter = AppStorage(wrappedValue: "", sortStorage + ".marks")
         self.columns = columns; self.filters = filters(); self.tools = tools(); self.footer = footer()
         self.menu = menu; self.side = side(); self.empty = empty()
     }
@@ -88,6 +93,7 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
         VStack(spacing: 0) {
             FilterBarShell {
                 filters
+                if marks != nil { MarksFilterMenu(stored: $marksFilter) }
             } trailing: {
                 tools
                 TextField("Search", text: queryBinding).textFieldStyle(.roundedBorder).frame(width: 180)
@@ -126,7 +132,12 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
 
     private var filtered: [Row] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? rows : rows.filter { search($0).lowercased().contains(q) }
+        var r = q.isEmpty ? rows : rows.filter { search($0).lowercased().contains(q) }
+        if let marks {
+            let picked = MarksFilterMenu.decode(marksFilter)
+            if !picked.isEmpty { r = r.filter { row in marks(row).contains { MarksFilterMenu.matches($0, picked) } } }
+        }
+        return r
     }
 
     private func sorted(_ r: [Row]) -> [Row] {
@@ -167,7 +178,13 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
             if trimmed != new { sortOrder = trimmed; return }
             storedSort = Self.encode(new, sortKeys)
         }
-        .contextMenu(forSelectionType: String.self) { ids in menu(ids) } primaryAction: { ids in
+        .contextMenu(forSelectionType: String.self) { ids in
+            menu(ids)
+            if let marks {
+                Divider()
+                MarksMenu(keys: rows.filter { ids.contains($0.id) }.flatMap(marks))
+            }
+        } primaryAction: { ids in
             if ids.count == 1, let id = ids.first { primary?(id) }
         }
     }
@@ -180,7 +197,9 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
     static func decode(_ s: String, _ keys: [SortKey<Row>]) -> [KeyPathComparator<Row>] {
         s.split(separator: ",").compactMap { part in
             let p = part.split(separator: ":")
-            guard p.count == 2, let k = keys.first(where: { $0.id == p[0] }) else { return nil }
+            // Old ids from before the shared ticket columns: Backlog's "updated" is now the shared "age".
+            let id = p.first.map { $0 == "updated" ? "age" : String($0) } ?? ""
+            guard p.count == 2, let k = keys.first(where: { $0.id == id }) else { return nil }
             return k.make(p[1] == "a" ? .forward : .reverse)
         }
     }

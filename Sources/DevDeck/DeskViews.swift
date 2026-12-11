@@ -63,6 +63,10 @@ struct DeskSnapshot: Decodable {
     var todos: [DeskTodo]?
     var backlog: [DeskBacklogItem]?
     var testing: [String: DeskTest]?
+    /// The user's own labels (Marks): their names and colours, in the order they were made.
+    var markDefs: [DeskMarkDef]?
+    /// Ticket key → ids of the marks on it.
+    var marks: [String: [String]]?
 }
 
 struct DeskPR: Decodable, Hashable {
@@ -249,6 +253,12 @@ final class DeskStore: ObservableObject {
     var todos: [DeskTodo] { snapshot?.todos ?? [] }
     var backlog: [DeskBacklogItem] { snapshot?.backlog ?? [] }
     var testing: [String: DeskTest] { snapshot?.testing ?? [:] }
+    var markDefs: [DeskMarkDef] { snapshot?.markDefs ?? [] }
+    /// The marks on a ticket, in the order the marks were made (unknown ids are skipped).
+    func marks(of key: String) -> [DeskMarkDef] {
+        let ids = Set(snapshot?.marks?[key] ?? [])
+        return ids.isEmpty ? [] : markDefs.filter { ids.contains($0.id) }
+    }
 
     /// Reads the file now and re-reads it whenever something in its folder changes (no polling).
     func start() {
@@ -354,6 +364,30 @@ final class DeskStore: ObservableObject {
     func setTesting(_ keys: [String], field: String, value: String?) -> Bool {
         let v = value?.isEmpty == true ? nil : value
         return write { try DeskEdit.setTesting($0, keys: keys, field: field, value: v) }
+    }
+
+    /// Puts mark `id` on every key (`on`), or takes it off.
+    @discardableResult
+    func setMark(_ id: String, on: Bool, keys: [String]) -> Bool {
+        write { try DeskEdit.setMark($0, id: id, on: on, keys: keys) }
+    }
+
+    /// Makes a new mark and returns its id (nil if the desk file couldn't be written).
+    func createMark(name: String, color: String) -> String? {
+        let id = "m-" + String(Int(Date().timeIntervalSince1970 * 1000), radix: 36) + String(UUID().uuidString.prefix(4)).lowercased()
+        return write({ try DeskEdit.saveMarkDef($0, id: id, name: name, color: color) }) ? id : nil
+    }
+
+    @discardableResult
+    func updateMark(_ id: String, name: String? = nil, color: String? = nil) -> Bool {
+        guard let def = markDefs.first(where: { $0.id == id }) else { return false }
+        return write { try DeskEdit.saveMarkDef($0, id: id, name: name ?? def.name, color: color ?? def.color ?? "grey") }
+    }
+
+    /// Deletes a mark and takes it off every ticket.
+    @discardableResult
+    func deleteMark(_ id: String) -> Bool {
+        write { try DeskEdit.deleteMarkDef($0, id: id) }
     }
 
     /// Adds a release by hand, or changes the dates of one added in the app.
@@ -1123,21 +1157,11 @@ private func laneOf(_ status: String?) -> String {
 private let lanes = ["In progress", "Review & QA", "To do", "Waiting / deferred"]
 
 /// One backlog ticket as a table row, with its test record and sortable values.
-struct BacklogRowModel: Identifiable {
+struct BacklogRowModel: TicketRow {
     let item: DeskBacklogItem
-    let test: DeskTest?
+    let facts: PoolBug
     var id: String { item.key }
-    var title: String
-    var prioritySort: Int { ["Blocker": 0, "Highest": 0, "Urgent": 0, "Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Lowest": 4][item.priority ?? ""] ?? 5 }
-    var keySort: Int { Int(item.key.split(separator: "-").last ?? "") ?? 0 }
-    var type: String { item.type ?? "" }
     var lane: String { laneOf(item.jiraStatus) }
-    var laneSort: Int { lanes.firstIndex(of: lane) ?? 9 }
-    var status: String { item.jiraStatus ?? "" }
-    var updated: String { item.updated ?? "" }
-    var prSort: Int { item.prs?.count ?? 0 }
-    var effort: Effort? { Effort(rawValue: test?.effort ?? "") }
-    var effortSort: Int { effort?.order ?? 9 }
 }
 
 struct DeskBacklogView: View {
@@ -1159,23 +1183,17 @@ struct DeskBacklogView: View {
         ]
     }
 
-    static let sortKeys: [SortKey<BacklogRowModel>] = [
-        SortKey("priority", "Priority", \BacklogRowModel.prioritySort), SortKey("key", "Key", \BacklogRowModel.keySort),
-        SortKey("title", "Title", \BacklogRowModel.title), SortKey("type", "Type", \BacklogRowModel.type),
-        SortKey("lane", "Lane", \BacklogRowModel.laneSort), SortKey("status", "Jira", \BacklogRowModel.status),
-        SortKey("updated", "Updated", \BacklogRowModel.updated), SortKey("prs", "PRs", \BacklogRowModel.prSort),
-        SortKey("effort", "Effort", \BacklogRowModel.effortSort),
-    ]
+    static let sortKeys: [SortKey<BacklogRowModel>] = TicketColumns.sortKeys()
 
     var body: some View {
         let all = desk.backlog
-        let rows = FilterStore.apply(all, dims, FilterStore.decode(stored)).map { BacklogRowModel(item: $0, test: desk.testing[$0.key], title: $0.title ?? ticketTitle($0.key)) }
+        let rows = FilterStore.apply(all, dims, FilterStore.decode(stored)).map { BacklogRowModel(item: $0, facts: desk.ticket($0.key)) }
         DataTable(noun: "ticket", rows: rows, total: all.count,
-                  search: { "\($0.id) \($0.title) \($0.type) \($0.status) \($0.test?.area ?? "") \($0.test?.fixNote ?? "")" },
-                  sortKeys: Self.sortKeys, defaultSort: "updated:d", sortStorage: "backlog.sortKeys", selection: $selection,
+                  search: { "\($0.id) \($0.facts.title) \($0.facts.type) \($0.facts.jiraStatus ?? "") \($0.facts.area ?? "") \($0.facts.note ?? "")" },
+                  sortKeys: Self.sortKeys, defaultSort: "age:a", sortStorage: "backlog.sortKeys", selection: $selection,
                   group: { $0.lane }, groupOrder: lanes,
                   primary: { k in openURL(all.first { $0.key == k }?.url) },
-                  columns: columns) {
+                  marks: { $0.keys }, columns: columns) {
             DeskFilterBar(items: all, dims: dims, stored: $stored, effort: { desk.testing[$0.key]?.effort ?? "" })
         } footer: {
             FreshnessLabel(prefix: "snapshot", date: desk.exportedAt, onRefresh: { desk.load() })
@@ -1191,20 +1209,8 @@ struct DeskBacklogView: View {
 
     @TableColumnBuilder<BacklogRowModel, KeyPathComparator<BacklogRowModel>>
     private func columns(_ h: SortHeader<BacklogRowModel>) -> some TableColumnContent<BacklogRowModel, KeyPathComparator<BacklogRowModel>> {
-        TableColumn(h("Pri", \BacklogRowModel.prioritySort), value: \BacklogRowModel.prioritySort) { r in PriorityMark(priority: r.item.priority) }.width(min: 40, ideal: 48)
-        TableColumn(h("Title", \BacklogRowModel.title), value: \BacklogRowModel.title) { r in
-            TicketLabel(key: r.id, title: r.title)
-                .help([r.item.title, r.id, r.test?.fixNote].compactMap { $0 }.joined(separator: "\n"))
-        }
-        .width(min: 200, ideal: 420)
-        TableColumn(h("Type", \BacklogRowModel.type), value: \BacklogRowModel.type) { r in Text(r.type).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 50, ideal: 90)
-        TableColumn(h("Jira", \BacklogRowModel.status), value: \BacklogRowModel.status) { r in if !r.status.isEmpty { JiraPill(status: r.status) } }.width(min: 70, ideal: 120)
-        TableColumn(h("PRs", \BacklogRowModel.prSort), value: \BacklogRowModel.prSort) { r in
-            HStack(spacing: 3) { ForEach((r.item.prs ?? []).prefix(3), id: \.self) { PRChip(pr: $0) } }
-        }
-        .width(min: 60, ideal: 130)
-        TableColumn(h("Effort", \BacklogRowModel.effortSort), value: \BacklogRowModel.effortSort) { r in if let e = r.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) } }.width(min: 64, ideal: 84)
-        TableColumn(h("Updated", \BacklogRowModel.updated), value: \BacklogRowModel.updated) { r in Text(r.updated).font(.dsSmall).foregroundStyle(Theme.ink3) }.width(min: 70, ideal: 84)
+        TicketColumns.lead(h)
+        TicketColumns.details(h)
     }
 }
 

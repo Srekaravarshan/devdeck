@@ -410,7 +410,11 @@ struct PoolBug: Identifiable, Hashable {
     var release: String?          // the desk release it's tracked in, if any
     var labels: [String] = []     // Jira labels
     var stack: Stack?             // frontend, backend or both
-    var plateOrder = 99           // board column index when on the plate (filled by the pool view, for sorting)
+    var plateOrder = 99           // board column index when on the plate, for sorting
+    var type = ""                 // Jira issue type (Bug, Story, …)
+    var releaseName = ""          // the desk release's name, "" when in none
+    var releaseSort = Double.greatestFiniteMagnitude   // its cutoff, soonest first
+    var marksSort = "~"           // the ticket's marks by name; unmarked last
     var id: String { key }
 
     // Sort keys for the pool table's column headers.
@@ -424,6 +428,7 @@ struct PoolBug: Identifiable, Hashable {
     var prSort: Int { prs.count }
     var labelSort: String { labels.isEmpty ? "~" : labels.sorted().joined(separator: " ") }
     var stackSort: Int { stack.map { Stack.allCases.firstIndex(of: $0) ?? 9 } ?? 9 }
+    var typeSort: String { type.isEmpty ? "~" : type }
 
     var isUrgent: Bool { ["Urgent", "Highest", "Blocker", "Critical"].contains(priority ?? "") }
     var ageDays: Int? { updated.map { Int(Date().timeIntervalSince($0) / 86_400) } }
@@ -483,29 +488,44 @@ extension DeskStore {
         // A testing record that only says the stack is a label, not a reason to list the bug.
         for (k, t) in testing.sorted(by: { $0.key < $1.key }) where [t.area, t.effort, t.setup, t.fix, t.fixNote].contains(where: { $0 != nil }) { add(k) }
         for (_, t) in liveReleaseTickets { add(t.key) }
-        return keys.map { key in
-            let b = backlog.first { $0.key == key }
-            let rt = releaseTicket(key)
-            let t = testing[key]
-            let tr = triage[key] ?? TriageEdit()
-            let prs = b?.prs ?? rt?.prs ?? []
-            let fix: FixState = {
-                switch t?.fix?.lowercased() {
-                case "fixed", "merged", "done": return .fixed
-                case "pr", "pr open", "propen", "open": return .prOpen
-                default:
-                    if prs.contains(where: { $0.state == "merged" }) { return .fixed }
-                    return prs.contains { $0.state == "open" } ? .prOpen : .none
-                }
-            }()
-            return PoolBug(key: key, title: TicketTitles.shared.display(key),
-                           priority: b?.priority, jiraStatus: b?.jiraStatus ?? rt?.jiraStatus,
-                           updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
-                           effort: Effort(rawValue: t?.effort ?? tr.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,
-                           note: t?.fixNote ?? tr.note, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
-                           release: release(of: key)?.id, labels: b?.labels ?? rt?.labels ?? [],
-                           stack: Stack(desk: t?.stack) ?? Stack(prs: prs))
-        }
+        return keys.map { ticket($0, triage: triage) }
+    }
+
+    /// Everything DevDeck knows about one Jira ticket, from the desk file (backlog, release tickets, testing,
+    /// collections, marks) and the plate. Every ticket table reads its shared columns from this, so a ticket
+    /// shows the same values everywhere. `jiraStatus` fills the status when the desk doesn't know the ticket.
+    func ticket(_ key: String, triage: [String: TriageEdit]? = nil, jiraStatus fallback: String? = nil) -> PoolBug {
+        let triage = triage ?? PlateStore.shared.triage
+        let b = backlog.first { $0.key == key }
+        let rt = releaseTicket(key)
+        let t = testing[key]
+        let tr = triage[key] ?? TriageEdit()
+        let item = work.lazy.compactMap { $0.items?.first { $0.key == key } }.first
+        let prs = b?.prs ?? rt?.prs ?? []
+        let fix: FixState = {
+            switch t?.fix?.lowercased() {
+            case "fixed", "merged", "done": return .fixed
+            case "pr", "pr open", "propen", "open": return .prOpen
+            default:
+                if prs.contains(where: { $0.state == "merged" }) { return .fixed }
+                return prs.contains { $0.state == "open" } ? .prOpen : .none
+            }
+        }()
+        let rel = release(of: key)
+        let plate = PlateStore.shared.entry(key)
+        let markNames = marks(of: key).map { $0.name.lowercased() }
+        return PoolBug(key: key, title: TicketTitles.shared.display(key),
+                       priority: b?.priority ?? rt?.priority, jiraStatus: b?.jiraStatus ?? rt?.jiraStatus ?? fallback,
+                       updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
+                       effort: Effort(rawValue: t?.effort ?? tr.effort ?? item?.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,
+                       note: t?.fixNote ?? tr.note, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
+                       release: rel?.id, labels: b?.labels ?? rt?.labels ?? item?.labels ?? [],
+                       stack: Stack(desk: t?.stack) ?? Stack(prs: prs),
+                       plateOrder: plate.flatMap { $0.isOpen ? PlateStage.allCases.firstIndex(of: $0.stage) : nil } ?? 99,
+                       type: b?.type ?? "",
+                       releaseName: rel.map { $0.name ?? $0.id } ?? "",
+                       releaseSort: rel?.cutoffDate?.timeIntervalSince1970 ?? .greatestFiniteMagnitude,
+                       marksSort: markNames.isEmpty ? "~" : markNames.joined(separator: " "))
     }
 
     /// Releases you can aim a bug at: cutoff ahead (or within the last day), soonest first.
