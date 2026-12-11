@@ -47,8 +47,7 @@ struct ReleasePageView: View {
                         ForEach(mine) { e in
                             Button { store.selectedActionID = AreaNav.item(e.key) } label: {
                                 HStack(spacing: 10) {
-                                    Text(verbatim: e.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyMenu(e.key).frame(width: 84, alignment: .leading)
-                                    Text(pool[e.key]?.title ?? e.key).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                                    TicketLabel(key: e.key, title: pool[e.key]?.title).copyMenu(e.key)
                                     Spacer()
                                     PlateStagePill(stage: e.stage)
                                 }
@@ -72,9 +71,8 @@ struct ReleasePageView: View {
     private func gateRow(_ t: DeskReleaseTicket) -> some View {
         let checks = t.checks ?? []
         return HStack(alignment: .top, spacing: 10) {
-            Text(verbatim: t.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyMenu(t.key).frame(width: 84, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
-                Text(t.title ?? t.key).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                TicketLabel(key: t.key, title: t.title).copyMenu(t.key)
                 if let b = t.branch, !b.isEmpty {
                     Label { Text(verbatim: b).copyMenu(b) } icon: { Image(systemName: "arrow.triangle.branch") }
                         .font(.dsMonoSmall).foregroundStyle(Theme.ink3).lineLimit(1)

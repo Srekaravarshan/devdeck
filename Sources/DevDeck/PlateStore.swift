@@ -445,7 +445,7 @@ extension DeskStore {
                     return prs.contains { $0.state == "open" } ? .prOpen : .none
                 }
             }()
-            return PoolBug(key: key, title: b?.title ?? rt?.title ?? info(key).title ?? key,
+            return PoolBug(key: key, title: TicketTitles.shared.display(key),
                            priority: b?.priority, jiraStatus: b?.jiraStatus ?? rt?.jiraStatus,
                            updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
                            effort: Effort(rawValue: t?.effort ?? tr.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,

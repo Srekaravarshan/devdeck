@@ -459,6 +459,7 @@ struct TicketRowModel: Identifiable {
     var id: String { entry.key }
     var keySort: Int { Int(entry.key.split(separator: "-").last ?? "") ?? 0 }
     var summary: String { entry.status?.ticket?.summary ?? entry.branch ?? "" }
+    var title: String
     var jira: String { entry.status?.ticket?.status ?? "" }
     /// Steps done, so further-along tickets sort later.
     var progress: Int { pipeline.states.filter { $0 == .done }.count }
@@ -476,13 +477,13 @@ struct HatchHomeView: View {
     @State private var selection = Set<String>()
 
     static let sortKeys: [SortKey<TicketRowModel>] = [
-        SortKey("key", "Ticket", \TicketRowModel.keySort), SortKey("summary", "Summary", \TicketRowModel.summary),
+        SortKey("key", "Ticket", \TicketRowModel.keySort), SortKey("summary", "Summary", \TicketRowModel.title),
         SortKey("jira", "Jira", \TicketRowModel.jira), SortKey("progress", "Pipeline", \TicketRowModel.progress),
         SortKey("next", "Next", \TicketRowModel.nextSort),
     ]
 
     var body: some View {
-        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0)) }
+        let rows = hatch.tickets.map { TicketRowModel(entry: $0, pipeline: HatchPipeline($0), title: ticketTitle($0.key)) }
         HatchListPage(title: "My work") {
             DataTable(noun: "ticket", rows: rows, total: rows.count,
                       search: { [$0.id, $0.summary, $0.jira, $0.entry.branch ?? "", $0.next].joined(separator: " ") },
@@ -524,9 +525,9 @@ struct HatchHomeView: View {
     private func columns(_ h: SortHeader<TicketRowModel>) -> some TableColumnContent<TicketRowModel, KeyPathComparator<TicketRowModel>> {
         TableColumn(h("Ticket", \TicketRowModel.keySort), value: \TicketRowModel.keySort) { r in
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: r.id).font(.dsBody.weight(.semibold)).foregroundStyle(Theme.ink)
-                Text(r.entry.loading && r.summary.isEmpty ? "Loading…" : r.entry.error?.sentence ?? r.summary)
-                    .font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1)
+                Text(r.title).font(.dsBody.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(verbatim: r.entry.loading && r.title == r.id ? "\(r.id) · Loading…" : [r.id, r.entry.error?.sentence].compactMap { $0 }.joined(separator: " · "))
+                    .font(.dsCaption.monospaced()).foregroundStyle(Theme.ink3).lineLimit(1)
             }
         }
         .width(min: 180, ideal: 320)
@@ -598,7 +599,7 @@ struct TicketView: View {
                         Spacer()
                     }
                     .padding(.bottom, 4)
-                    Text(s?.ticket?.summary ?? (entry.loading ? "Loading…" : key)).font(.dsDocTitle).foregroundStyle(Theme.ink)
+                    Text(TicketTitles.shared.known(key) ?? (entry.loading ? "Loading…" : key)).font(.dsDocTitle).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
                 }
                 PlatePanel(key: key) { PipelineTimeline(pipeline: p) }
@@ -1181,8 +1182,7 @@ private struct SquadDetail: View {
                         ForEach(Array(tickets.enumerated()), id: \.offset) { i, t in
                             if i > 0 { Divider() }
                             HStack {
-                                Text(t).font(.system(size: 12, weight: .medium))
-                                Text(hatch.ticket(t)?.status?.ticket?.summary ?? "").font(.system(size: 12)).foregroundStyle(Theme.ink2)
+                                TicketLabel(key: t, font: .system(size: 12, weight: .medium))
                                 Spacer()
                             }
                             .padding(.horizontal, 12).frame(height: 32)
@@ -1217,7 +1217,7 @@ private struct SquadDetail: View {
                         ForEach(Array(merges.enumerated()), id: \.offset) { i, m in
                             if i > 0 { Divider() }
                             HStack {
-                                Text(m.1.ticket ?? "master synced").font(.system(size: 12, weight: .medium))
+                                if let t = m.1.ticket { TicketLabel(key: t, font: .system(size: 12, weight: .medium)) } else { Text("master synced").font(.system(size: 12, weight: .medium)) }
                                 Text(m.0).font(.system(size: 12)).foregroundStyle(Theme.ink2)
                                 Text(shortSHA(m.1.sha)).copyable(m.1.sha).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2)
                                 Spacer()

@@ -97,13 +97,13 @@ struct CommandPalette: View {
 
         var seen = Set<String>()
         for e in plate.open where seen.insert(e.key).inserted {
-            out.append(Item(id: "t:" + e.key, kind: .ticket, title: e.key, detail: "\(e.stage.label) · " + (desk.info(e.key).title ?? ""), icon: "tray.full", run: go(AreaNav.item(e.key))))
+            out.append(Item(id: "t:" + e.key, kind: .ticket, title: ticketTitle(e.key), detail: "\(e.key) · \(e.stage.label)", icon: "tray.full", run: go(AreaNav.item(e.key))))
         }
         for t in hatch.tickets where seen.insert(t.key).inserted {
-            out.append(Item(id: "t:" + t.key, kind: .ticket, title: t.key, detail: t.status?.ticket?.summary ?? t.branch ?? "", icon: "arrow.triangle.branch", run: go(HatchNav.ticket(t.key))))
+            out.append(Item(id: "t:" + t.key, kind: .ticket, title: ticketTitle(t.key), detail: [t.key, t.branch].compactMap { $0 }.joined(separator: " · "), icon: "arrow.triangle.branch", run: go(HatchNav.ticket(t.key))))
         }
         for b in desk.pool(triage: plate.triage) where seen.insert(b.key).inserted {
-            out.append(Item(id: "t:" + b.key, kind: .ticket, title: b.key, detail: b.title, icon: "ladybug", run: go(DeskNav.bugs)))
+            out.append(Item(id: "t:" + b.key, kind: .ticket, title: b.title, detail: b.key, icon: "ladybug", run: go(DeskNav.bugs)))
         }
 
         for a in store.actions {

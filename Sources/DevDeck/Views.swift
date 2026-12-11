@@ -183,12 +183,14 @@ struct MenuBarPanel: View {
                         ForEach(plate.open.prefix(6)) { e in
                             Button { open(AreaNav.item(e.key)) } label: {
                                 HStack(spacing: 7) {
-                                    Text(verbatim: e.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2)
-                                    Text(e.nextStep ?? defaultNext(e)).font(.dsSmall).foregroundStyle(Theme.ink).lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(ticketTitle(e.key)).font(.dsSmall).foregroundStyle(Theme.ink).lineLimit(1)
+                                        Text(verbatim: "\(e.key) · \(e.nextStep ?? defaultNext(e))").font(.dsCaption).foregroundStyle(Theme.ink3).lineLimit(1)
+                                    }
                                     Spacer(minLength: 4)
                                     PlateStagePill(stage: e.stage)
                                 }
-                                .padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle())
+                                .padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }

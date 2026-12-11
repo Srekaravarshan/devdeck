@@ -136,10 +136,9 @@ struct BugPoolView: View {
     @TableColumnBuilder<PoolBug, KeyPathComparator<PoolBug>>
     private func columns(_ h: SortHeader<PoolBug>) -> some TableColumnContent<PoolBug, KeyPathComparator<PoolBug>> {
         TableColumn(h("Pri", \PoolBug.prioritySort), value: \PoolBug.prioritySort) { b in PriorityMark(priority: b.priority) }.width(min: 44, ideal: 52)
-        TableColumn(h("Key", \PoolBug.keySort), value: \PoolBug.keySort) { b in Text(verbatim: b.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 84)
         TableColumn(h("Title", \PoolBug.title), value: \PoolBug.title) { b in
             HStack(spacing: 6) {
-                Text(b.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                TicketLabel(key: b.key, title: b.title)
                 if let d = b.duplicateOf, !d.isEmpty { TagPill(text: "dup of \(d)", tag: .grey) }
                 if let w = b.waitingOn, !w.isEmpty { TagPill(text: "waiting: \(w)", tag: .orange) }
             }
@@ -460,8 +459,7 @@ struct MyPlateView: View {
     @TableColumnBuilder<PlateRow, KeyPathComparator<PlateRow>>
     private func columns(_ h: SortHeader<PlateRow>) -> some TableColumnContent<PlateRow, KeyPathComparator<PlateRow>> {
         TableColumn(h("Pri", \PlateRow.prioritySort), value: \PlateRow.prioritySort) { r in PriorityMark(priority: r.priority) }.width(min: 40, ideal: 48)
-        TableColumn(h("Key", \PlateRow.keySort), value: \PlateRow.keySort) { r in Text(verbatim: r.id).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 88)
-        TableColumn(h("Title", \PlateRow.title), value: \PlateRow.title) { r in Text(r.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1) }.width(min: 200, ideal: 380)
+        TableColumn(h("Title", \PlateRow.title), value: \PlateRow.title) { r in TicketLabel(key: r.id, title: r.title) }.width(min: 200, ideal: 420)
         TableColumn(h("Release", \PlateRow.releaseSort), value: \PlateRow.releaseSort) { r in Text(r.releaseName).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 80, ideal: 130)
         TableColumn(h("Stage", \PlateRow.stageSort), value: \PlateRow.stageSort) { r in PlateStagePill(stage: r.entry.stage) }.width(min: 80, ideal: 100)
         TableColumn(h("Next step", \PlateRow.next), value: \PlateRow.next) { r in Text(r.next).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 100, ideal: 180)
@@ -476,7 +474,7 @@ struct MyPlateView: View {
         if !loose.isEmpty {
             Menu("Untracked \(loose.count)") {
                 ForEach(loose) { t in
-                    Menu(t.key + (t.status?.ticket?.summary.map { " · " + $0 } ?? "")) {
+                    Menu(ticketTitle(t.key) == t.key ? t.key : "\(ticketTitle(t.key)) · \(t.key)") {
                         Button("Add to Plate") { plate.add([t.key]) }
                         Button("Open") { store.selectedActionID = HatchNav.ticket(t.key) }
                     }
@@ -575,7 +573,7 @@ struct MyPlateView: View {
     private func card(_ e: PlateEntry, pool: [String: PoolBug]) -> some View {
         let b = pool[e.key]
         let signal = StageSignal.suggested(hatch.tickets.first { $0.key == e.key })
-        return KanbanCard(key: e.key, title: b?.title ?? e.key, effort: b?.effort, urgent: b?.isUrgent ?? false,
+        return KanbanCard(key: e.key, title: b?.title ?? ticketTitle(e.key), effort: b?.effort, urgent: b?.isUrgent ?? false,
                           blocker: e.stage == .blocked ? "Blocked on \(e.blockedOn ?? "someone")" : (e.stageOverride && signal != nil && signal != e.stage ? "Signals say \(signal!.label)" : nil),
                           nextStep: e.nextStep ?? defaultNext(e), age: ageText(e.pickedAt), worktree: e.worktree.map { ($0 as NSString).lastPathComponent },
                           isNew: Date().timeIntervalSince(e.pickedAt) < 86_400,
@@ -616,7 +614,7 @@ struct MyPlateView: View {
 
     private func row(_ e: PlateEntry, _ b: PoolBug?) -> PlateRow {
         let r = desk.release(of: e.key)
-        return PlateRow(entry: e, title: b?.title ?? e.key, priority: b?.priority, prioritySort: b?.prioritySort ?? 5,
+        return PlateRow(entry: e, title: b?.title ?? ticketTitle(e.key), priority: b?.priority, prioritySort: b?.prioritySort ?? 5,
                         keySort: Int(e.key.split(separator: "-").last ?? "") ?? 0,
                         releaseName: r.map { $0.name ?? $0.id } ?? "Unscheduled",
                         releaseSort: r?.cutoffDate?.timeIntervalSince1970 ?? .greatestFiniteMagnitude,
@@ -634,8 +632,7 @@ struct MyPlateView: View {
                 Text("Tickets with a branch or workspace that aren't on your plate.").font(.dsSmall).foregroundStyle(Theme.ink2)
                 ForEach(loose) { t in
                     HStack(spacing: 10) {
-                        Text(verbatim: t.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyable(t.key).frame(width: 84, alignment: .leading)
-                        Text(t.status?.ticket?.summary ?? t.branch ?? "").font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                        TicketLabel(key: t.key).copyMenu(t.key)
                         Spacer()
                         if let s = StageSignal.suggested(t) { PlateStagePill(stage: s) }
                         Button("Add to Plate") { plate.add([t.key]) }.buttonStyle(.dsSecondary)
@@ -716,7 +713,7 @@ struct DoneThisMonthView: View {
         let since = Date().addingTimeInterval(-30 * 86_400)
         let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         let rows = plate.entries.filter { $0.stage == .shipped && ($0.shippedAt ?? .distantPast) > since }.map { e in
-            DoneRow(entry: e, title: pool[e.key]?.title ?? e.key,
+            DoneRow(entry: e, title: pool[e.key]?.title ?? ticketTitle(e.key),
                     release: desk.release(of: e.key).map { $0.name ?? $0.id } ?? "—", effort: pool[e.key]?.effort)
         }
         DataTable(noun: "bug", rows: rows, total: rows.count, search: { "\($0.id) \($0.title) \($0.release)" },
@@ -740,8 +737,7 @@ struct DoneThisMonthView: View {
 
     @TableColumnBuilder<DoneRow, KeyPathComparator<DoneRow>>
     private func columns(_ h: SortHeader<DoneRow>) -> some TableColumnContent<DoneRow, KeyPathComparator<DoneRow>> {
-        TableColumn(h("Key", \DoneRow.keySort), value: \DoneRow.keySort) { r in Text(verbatim: r.id).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 88)
-        TableColumn(h("Title", \DoneRow.title), value: \DoneRow.title) { r in Text(r.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1) }.width(min: 200, ideal: 420)
+        TableColumn(h("Title", \DoneRow.title), value: \DoneRow.title) { r in TicketLabel(key: r.id, title: r.title) }.width(min: 200, ideal: 420)
         TableColumn(h("Release", \DoneRow.release), value: \DoneRow.release) { r in Text(r.release).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 80, ideal: 140)
         TableColumn(h("Effort", \DoneRow.effortSort), value: \DoneRow.effortSort) { r in if let e = r.effort { EffortMeter(effort: e) } else { Text("—").foregroundStyle(Theme.ink3) } }.width(min: 64, ideal: 84)
         TableColumn(h("Cycle", \DoneRow.cycleDays), value: \DoneRow.cycleDays) { r in Text(String(format: "%.0fd", r.cycleDays)).font(.dsSmall).foregroundStyle(Theme.ink2) }.width(min: 44, ideal: 60)

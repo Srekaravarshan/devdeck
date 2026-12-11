@@ -579,7 +579,7 @@ private struct PriorityGlyph: View {
 private struct KeyText: View {
     let key_: String
     var body: some View {
-        Text(verbatim: key_).copyable(key_).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2).frame(width: 78, alignment: .leading)
+        Text(verbatim: key_).copyable(key_).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.ink3).fixedSize()
     }
 }
 
@@ -737,10 +737,12 @@ private struct ReleaseTicketRow: View {
         let failing = checks.filter { $0.ok != true }.compactMap(\.label)
         HoverRow(url: ticket.url, help: ([ticket.notes] + checks.map { "\($0.ok == true ? "✓" : "✗") \($0.label ?? "")\($0.detail.map { " — \($0)" } ?? "")" })
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"), key_: ticket.key) {
-            KeyText(key_: ticket.key)
             VStack(alignment: .leading, spacing: 2) {
-                Text(ticket.title ?? ticket.key).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(verbatim: ticket.branch ?? "").copyable(ticket.branch).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.ink3).lineLimit(1)
+                Text(ticket.title ?? ticketTitle(ticket.key)).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                HStack(spacing: 6) {
+                    KeyText(key_: ticket.key)
+                    Text(verbatim: ticket.branch ?? "").copyable(ticket.branch).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 3) { ForEach((ticket.prs ?? []).prefix(3), id: \.self) { PRChip(pr: $0) } }
@@ -842,13 +844,15 @@ private struct WorkTicketRow: View {
         let t = desk.testing[key]
         HoverRow(url: i.url ?? "", help: [i.title, t?.setup.map { "Needs: \($0)" }, t?.fixNote].compactMap { $0 }.joined(separator: "\n"), key_: key) {
             PriorityGlyph(priority: i.priority)
-            KeyText(key_: key)
             VStack(alignment: .leading, spacing: 2) {
-                Text(i.title ?? key).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
-                if let r = desk.release(of: key) {
-                    Text(verbatim: r.name ?? r.id).copyable(r.name ?? r.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(Tag.blue.ink)
-                } else if let a = t?.area {
-                    Text(a).font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                Text(ticketTitle(key)).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                HStack(spacing: 6) {
+                    KeyText(key_: key)
+                    if let r = desk.release(of: key) {
+                        Text(verbatim: r.name ?? r.id).copyable(r.name ?? r.id).font(.system(size: 11, design: .monospaced)).foregroundStyle(Tag.blue.ink)
+                    } else if let a = t?.area {
+                        Text(a).font(.system(size: 11)).foregroundStyle(Theme.ink3)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -932,9 +936,9 @@ struct DeskTodosView: View {
         }
         .width(min: 260, ideal: 560)
         TableColumn(h("Tickets", \TodoRowModel.ticketsText), value: \TodoRowModel.ticketsText) { r in
-            HStack(spacing: 4) { ForEach(r.todo.tickets ?? [], id: \.self) { TagPill(text: $0, tag: .blue) } }
+            HStack(spacing: 4) { ForEach(r.todo.tickets ?? [], id: \.self) { TicketChip(key: $0) } }
         }
-        .width(min: 80, ideal: 120)
+        .width(min: 120, ideal: 260)
         TableColumn(h("Owner", \TodoRowModel.owner), value: \TodoRowModel.owner) { r in TagPill(text: r.owner, tag: r.owner == "Claude" ? .orange : .grey) }.width(min: 56, ideal: 70)
         TableColumn(h("Work item", \TodoRowModel.workTitle), value: \TodoRowModel.workTitle) { r in Text(r.workTitle).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 80, ideal: 160)
         TableColumn(h("Created", \TodoRowModel.created), value: \TodoRowModel.created) { r in Text(String(r.created.prefix(10))).font(.dsSmall).foregroundStyle(Theme.ink3) }.width(min: 70, ideal: 84)
@@ -955,7 +959,7 @@ private struct TodoRow: View {
                 if let r = todo.result, !r.isEmpty { Text(r).font(.dsSmall).foregroundStyle(Theme.ink2) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(todo.tickets ?? [], id: \.self) { TagPill(text: $0, tag: .blue) }
+            ForEach(todo.tickets ?? [], id: \.self) { TicketChip(key: $0) }
             TagPill(text: todo.owner == "claude" ? "Claude" : "Me", tag: todo.owner == "claude" ? .orange : .grey)
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
@@ -992,7 +996,7 @@ struct BacklogRowModel: Identifiable {
     let item: DeskBacklogItem
     let test: DeskTest?
     var id: String { item.key }
-    var title: String { item.title ?? item.key }
+    var title: String
     var prioritySort: Int { ["Blocker": 0, "Highest": 0, "Urgent": 0, "Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Lowest": 4][item.priority ?? ""] ?? 5 }
     var keySort: Int { Int(item.key.split(separator: "-").last ?? "") ?? 0 }
     var type: String { item.type ?? "" }
@@ -1034,7 +1038,7 @@ struct DeskBacklogView: View {
 
     var body: some View {
         let all = desk.backlog
-        let rows = FilterStore.apply(all, dims, FilterStore.decode(stored)).map { BacklogRowModel(item: $0, test: desk.testing[$0.key]) }
+        let rows = FilterStore.apply(all, dims, FilterStore.decode(stored)).map { BacklogRowModel(item: $0, test: desk.testing[$0.key], title: $0.title ?? ticketTitle($0.key)) }
         DataTable(noun: "ticket", rows: rows, total: all.count,
                   search: { "\($0.id) \($0.title) \($0.type) \($0.status) \($0.test?.area ?? "") \($0.test?.fixNote ?? "")" },
                   sortKeys: Self.sortKeys, defaultSort: "updated:d", sortStorage: "backlog.sortKeys", selection: $selection,
@@ -1057,10 +1061,9 @@ struct DeskBacklogView: View {
     @TableColumnBuilder<BacklogRowModel, KeyPathComparator<BacklogRowModel>>
     private func columns(_ h: SortHeader<BacklogRowModel>) -> some TableColumnContent<BacklogRowModel, KeyPathComparator<BacklogRowModel>> {
         TableColumn(h("Pri", \BacklogRowModel.prioritySort), value: \BacklogRowModel.prioritySort) { r in PriorityMark(priority: r.item.priority) }.width(min: 40, ideal: 48)
-        TableColumn(h("Key", \BacklogRowModel.keySort), value: \BacklogRowModel.keySort) { r in Text(verbatim: r.id).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 88)
         TableColumn(h("Title", \BacklogRowModel.title), value: \BacklogRowModel.title) { r in
-            Text(r.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
-                .help([r.item.title, r.test?.fixNote].compactMap { $0 }.joined(separator: "\n"))
+            TicketLabel(key: r.id, title: r.title)
+                .help([r.item.title, r.id, r.test?.fixNote].compactMap { $0 }.joined(separator: "\n"))
         }
         .width(min: 200, ideal: 420)
         TableColumn(h("Type", \BacklogRowModel.type), value: \BacklogRowModel.type) { r in Text(r.type).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 50, ideal: 90)
@@ -1122,10 +1125,12 @@ private struct BugRow: View {
     var body: some View {
         HoverRow(url: bug.url, help: [bug.title, bug.test.setup.map { "Needs: \($0)" }, bug.test.fixNote].compactMap { $0 }.joined(separator: "\n"), key_: bug.key) {
             PriorityGlyph(priority: bug.priority)
-            KeyText(key_: bug.key)
             VStack(alignment: .leading, spacing: 2) {
-                Text(bug.title ?? bug.key).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
-                if let n = bug.test.fixNote, !n.isEmpty { Text(n).font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1) }
+                Text(bug.title ?? ticketTitle(bug.key)).font(.system(size: 13)).foregroundStyle(Theme.ink).lineLimit(1)
+                HStack(spacing: 6) {
+                    KeyText(key_: bug.key)
+                    if let n = bug.test.fixNote, !n.isEmpty { Text(n).font(.system(size: 11)).foregroundStyle(Theme.ink3).lineLimit(1) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let s = bug.jiraStatus { Pill(text: s, tag: jiraTag(s)) }

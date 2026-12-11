@@ -239,7 +239,7 @@ struct SquadMergeSheet: View {
             Text("Tickets").font(.system(size: 12, weight: .medium))
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(hatch.tickets) { t in
-                    Toggle("\(t.key)  \(t.status?.ticket?.summary ?? "")", isOn: Binding(
+                    Toggle(ticketTitle(t.key) == t.key ? t.key : "\(ticketTitle(t.key))  ·  \(t.key)", isOn: Binding(
                         get: { picked.contains(t.key) }, set: { if $0 { picked.insert(t.key) } else { picked.remove(t.key) } }))
                         .lineLimit(1)
                 }

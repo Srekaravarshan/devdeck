@@ -588,15 +588,17 @@ struct KanbanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) {
+            HStack(alignment: .top, spacing: 5) {
                 if urgent { PriorityMark(priority: "Urgent") }
-                Text(verbatim: key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).lineLimit(1)
+                Text(title).font(.dsSmall.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2).lineSpacing(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let effort { EffortMeter(effort: effort, showLabel: false) }
             }
-            Text(title).font(.dsSmall).foregroundStyle(Theme.ink).lineLimit(2).lineSpacing(1)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4).padding(.bottom, 6)
+            if title != key {
+                Text(verbatim: key).font(.dsCaption.monospaced()).foregroundStyle(Theme.ink3).lineLimit(1).padding(.top, 2)
+            }
+            Color.clear.frame(height: 6)
             if let blocker {
                 HStack(spacing: 5) {
                     StateGlyph(shape: .triangle, color: Theme.orange, size: 9)

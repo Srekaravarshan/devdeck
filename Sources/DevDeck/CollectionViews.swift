@@ -69,7 +69,7 @@ struct CollectionPageView: View {
         let byKey = Dictionary(pool.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
         return items.enumerated().map { i, item in
             let bug = byKey[item.key]
-            return CollectionRow(rank: i + 1, key: item.key, title: bug?.title ?? item.key, note: item.note ?? "",
+            return CollectionRow(rank: i + 1, key: item.key, title: bug?.title ?? ticketTitle(item.key), note: item.note ?? "",
                                  jiraStatus: bug?.jiraStatus ?? "", effort: item.effort.flatMap(Effort.init(rawValue:)) ?? bug?.effort,
                                  labels: item.labels ?? [], url: bug?.url)
         }
@@ -89,11 +89,10 @@ struct CollectionPageView: View {
             Text(verbatim: "\(r.rank)").font(.dsSmall).monospacedDigit().foregroundStyle(Theme.ink3)
         }
         .width(min: 44, ideal: 48, max: 56)
-        TableColumn(h("Key", \CollectionRow.keySort), value: \CollectionRow.keySort) { r in Text(verbatim: r.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2) }.width(min: 76, ideal: 88)
         TableColumn(h("Title", \CollectionRow.title), value: \CollectionRow.title) { r in
-            Text(r.title).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1).help(r.title)
+            TicketLabel(key: r.key, title: r.title)
         }
-        .width(min: 160, ideal: 280)
+        .width(min: 200, ideal: 340)
         TableColumn(h("Change", \CollectionRow.note), value: \CollectionRow.note) { r in
             Text(r.note).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1).help(r.note)
         }

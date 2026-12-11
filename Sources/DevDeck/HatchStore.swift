@@ -25,7 +25,7 @@ final class HatchStore: ObservableObject {
         var loginCommand: String
     }
 
-    @Published var tickets: [TicketEntry] = []
+    @Published var tickets: [TicketEntry] = [] { didSet { TicketTitles.shared.learn(tickets) } }
     @Published var squadLines: [String] = []
     @Published var squadStatus: [String: SquadStatus] = [:]
     @Published var squadErrors: [String: HatchError] = [:]

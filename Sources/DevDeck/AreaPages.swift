@@ -92,8 +92,7 @@ private struct TodayView: View {
                     if i > 0 { Divider() }
                     Button { store.selectedActionID = AreaNav.item(e.key) } label: {
                         HStack(spacing: Space.s) {
-                            Text(verbatim: e.key).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyMenu(e.key).frame(width: 84, alignment: .leading)
-                            Text(pool[e.key]?.title ?? e.key).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                            TicketLabel(key: e.key, title: pool[e.key]?.title).copyMenu(e.key)
                             Spacer()
                             Text(e.nextStep ?? defaultNext(e)).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1)
                             if let c = desk.release(of: e.key)?.cutoffDate {
@@ -123,8 +122,10 @@ private struct TodayView: View {
                     Button { store.selectedActionID = HatchNav.ticket(row.0) } label: {
                         HStack(spacing: Space.s) {
                             StatusGlyph(kind: row.1.kind, size: 9)
-                            Text(verbatim: row.0).font(.dsMonoSmall).foregroundStyle(Theme.ink2).copyMenu(row.0).frame(width: 84, alignment: .leading)
-                            Text(row.1.text).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(ticketTitle(row.0)).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
+                                Text(verbatim: "\(row.0) · \(row.1.text)").font(.dsCaption).foregroundStyle(Theme.ink3).lineLimit(1).copyMenu(row.0)
+                            }
                             Spacer()
                             if let n = row.2 { Text(n).font(.dsSmall).foregroundStyle(Theme.accentInk) }
                         }

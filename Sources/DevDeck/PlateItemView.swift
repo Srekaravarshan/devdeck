@@ -56,7 +56,7 @@ struct PlatePanel<Timeline: View>: View {
                 .padding(.bottom, Space.xl)
             .sheet(item: $sheet) { s in
                 switch s {
-                case .start: StartWorkingSheet(key: key, title: bug?.title ?? key)
+                case .start: StartWorkingSheet(key: key, title: bug?.title ?? ticketTitle(key))
                 case .drop: DropBlockSheet(key: key, block: false)
                 case .block: DropBlockSheet(key: key, block: true)
                 case .pr: PRSheet(key: key, sources: ticket?.sources ?? e.worktree.map { [$0] } ?? [])
@@ -111,7 +111,7 @@ struct PlatePanel<Timeline: View>: View {
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
-            Text(bug?.title ?? ticket?.status?.ticket?.summary ?? key).font(.dsDocTitle).foregroundStyle(Theme.ink)
+            Text(bug?.title ?? ticketTitle(key)).font(.dsDocTitle).foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if e.stage == .blocked {
                 ErrorBanner(message: "Blocked on \(e.blockedOn ?? "someone")" + (e.blockedSince.map { " since \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ""),
@@ -160,7 +160,7 @@ struct PlatePanel<Timeline: View>: View {
             let dir = e.worktree ?? ticket?.sources.first
             if let dir {
                 link("Open in VS Code", "chevron.left.forwardslash.chevron.right") { openInEditor(dir) }
-                link("Ask Claude in this worktree", "sparkles") { askClaude(key: key, title: bug?.title ?? key, dir: dir) }
+                link("Ask Claude in this worktree", "sparkles") { askClaude(key: key, title: bug?.title ?? ticketTitle(key), dir: dir) }
                 link("Show in Finder", "folder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: dir)]) }
             }
             if let u = bug?.url.flatMap({ URL(string: $0) }) ?? jiraURL(key) { link("Open in Jira", "arrow.up.right.square") { NSWorkspace.shared.open(u) } }
