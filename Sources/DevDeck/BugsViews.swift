@@ -116,12 +116,12 @@ struct BugPoolView: View {
                 .keyboardShortcut("p", modifiers: .command).opacity(0)
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "dD")) { _ in
-            guard !selection.isEmpty else { return .ignored }
+            guard !selection.isEmpty, !isTypingInTextField() else { return .ignored }
             dupFor = Array(selection).sorted()
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "emhEMH")) { press in
-            guard !selection.isEmpty else { return .ignored }
+            guard !selection.isEmpty, !isTypingInTextField() else { return .ignored }
             let effort: Effort = switch press.characters.lowercased() { case "e": .E; case "m": .M; default: .H }
             plate.setTriage(selection, \.effort, effort.rawValue)
             return .handled
