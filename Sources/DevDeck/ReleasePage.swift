@@ -52,7 +52,7 @@ struct ReleasePageView: View {
 
     private func table(_ rows: [ReleaseRowModel], total: Int) -> some View {
         DataTable(noun: "row", rows: rows, total: total,
-                  search: { r in (r.tickets.flatMap { [$0.key, ticketTitle($0.key), $0.notes ?? "", $0.branch ?? ""] }).joined(separator: " ") },
+                  search: { r in (r.tickets.flatMap { [$0.key, ticketTitle($0.key), $0.branch ?? ""] }).joined(separator: " ") },
                   sortKeys: Self.sortKeys, defaultSort: "stage:a,key:a", sortStorage: "release.sortKeys", selection: $selection,
                   primary: { k in open(k) },
                   columns: columns) {
@@ -76,7 +76,7 @@ struct ReleasePageView: View {
     @TableColumnBuilder<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>>
     private func columns(_ h: SortHeader<ReleaseRowModel>) -> some TableColumnContent<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>> {
         TableColumn(h("Ticket", \ReleaseRowModel.title), value: \ReleaseRowModel.title) { r in ticketCell(r) }
-            .width(min: 240, ideal: 340)
+            .width(min: 260, ideal: 420)
         TableColumn(h("Jira", \ReleaseRowModel.jiraStatus), value: \ReleaseRowModel.jiraStatus) { r in jiraCell(r) }
             .width(min: 110, ideal: 140)
         TableColumn(h("Stage", \ReleaseRowModel.progress), value: \ReleaseRowModel.progress) { r in stageCell(r) }
@@ -87,10 +87,6 @@ struct ReleasePageView: View {
             .width(min: 80, ideal: 110)
         TableColumn(h("Gate", \ReleaseRowModel.gateSort), value: \ReleaseRowModel.gateSort) { r in gateCell(r) }
             .width(min: 60, ideal: 90)
-        TableColumn("Notes") { r in
-            Text(r.notes).font(.dsCaption).foregroundStyle(Theme.ink2).lineLimit(1).help(r.notes)
-        }
-        .width(min: 80, ideal: 160)
     }
 
     private func ticketCell(_ r: ReleaseRowModel) -> some View {
@@ -264,7 +260,6 @@ struct ReleaseRowModel: Identifiable {
     let squadMerged: Bool
     let line: String?
     let release: String?
-    let notes: String
     let branch: String?
 
     init(_ g: [DeskReleaseTicket], release r: DeskRelease, pipeline shared: (key: String, pipeline: HatchPipeline)?, plate: PlateStore) {
@@ -296,7 +291,6 @@ struct ReleaseRowModel: Identifiable {
         squadMerged = line != nil || g.contains { $0.status == "merged" }
             || shared?.pipeline.states[HatchPipeline.Step.squad.rawValue] == .done
         release = r.name
-        notes = g.compactMap(\.notes).filter { !$0.isEmpty }.joined(separator: " · ")
         branch = g.lazy.compactMap(\.branch).first { !$0.isEmpty }
     }
 
