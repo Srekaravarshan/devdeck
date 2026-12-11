@@ -476,13 +476,28 @@ Not available from hatch, so not shown: who/what is on a staging target and whet
 - **Add to plate** (⌘P or the inspector button): pick the release you're aiming at (this adds the ticket to that release in the desk file). Each release shows its countdown and how many items you already have there; more than your usual number (Settings) shows a warning.
 - **My plate**: a board (Picked → Reproducing → Fixing → In review → In squad → On staging → In release), one row per release, or a list: a table of every open item you can sort by any column (click a header; double-click a row to open it). **Search** filters both by key, title, area, notes, next step, release or branch. Every ticket in an upcoming desk release is on the plate under that release, whether or not you added it. Drag a card to another column to change its stage, or to another release's row to move it to that release (in the desk file). Items move forward by themselves when `hatch status` shows a branch, PR, squad merge, deploy or release merge, unless you set the stage yourself (the card then says what the signals say). Untracked work lists Hatch tickets that aren't on the plate.
 - **Ticket page** (the same page from the plate, the pool and My work): stage and release, full pipeline, next step with its action (Start working, Push & open PR), repro, setup checklist, test-case table (✓ / ✗), notes, links (VS Code, Ask Claude in the worktree, Finder, Jira), release gate, then Hatch's repositories, worktrees, Flock, gates, review threads and deployments. The ⋯ menu has Block, Drop, Comment draft (impact area, PR, problem, fix and test cases, to copy into Jira) and Mark shipped. A ticket that isn't on the plate shows Add to Plate; one Hatch doesn't track yet shows Load from Hatch.
-- **After the squad merge** the pipeline has two more steps before Staging and Release. **Release PR**: done when the desk lists a squad line → release PR for the ticket (`releasePrs`) or you pasted its link; otherwise Open Release PR… runs `hatch pr <line> --remote --destination release/<date> --repo … --yes` after a passing dry run, only for repos where the line has commits, and never when a release PR already exists. **Announce**: Announce… shows the release-channel post (Destination Branch, Source Branch, JIRA, PR: the release PR, never the ticket PR; several tickets or repos become bullets) with Copy, Open channel (set the channel's Slack link in Settings › Links) and Mark posted. DevDeck never posts to Slack itself. Tickets fixed in one PR share one release PR and one post.
+- **Timeline**: the ticket page shows the full ticket timeline (see Ticket timeline below), with the next step's action in the Next step box and the toolbar.
 - **Start working** runs `hatch start KEY -r … [--use-workspace --yes]` after a confirm sheet that checks the chosen checkout is clean and not on another ticket's branch. It can open VS Code and start Claude in Terminal afterwards.
 - **Done this month**: what you shipped in the last 30 days, with release, effort and cycle time.
 
 The plate lives in `~/Library/Application Support/DevDeck/plate.json` and holds only your workflow: stage, next step, repro, setup checklist, test cases, notes, worktree, a pasted release PR link and when you posted it. Which release a ticket is in, its title, Jira status, PRs, branch and its effort / area / setup / note come from the desk file, so every page agrees. Changing a release or one of those triage fields from DevDeck writes the desk file (format kept, `exportedAt` updated).
 
 Ticket keys, branch names, SHAs, release names and error codes can be selected, and right-click › Copy copies them. Plate cards and rows have Copy Key / Copy Branch / Copy Worktree Path in their menus.
+
+### Ticket timeline
+
+Every ticket goes through the same ten steps. The ticket page shows them with a detail line each; tables (a release, My work) show a compact row of dots with each step's name under its dot (hover for the detail). Tickets fixed in one PR share one timeline.
+
+1. **Branch**: the work branch is pushed.
+2. **PR**: the ticket PR into the squad line is open (`#5843 open → sse-squad-…`).
+3. **Review**: the gates squad-merge checks: Flock approved on the latest commit, docs, and the desk's checks (CI, code-owner approval, Hawk, manual cases). Blocked while Flock findings are open.
+4. **Squad**: merged into the squad line (line and short sha).
+5. **Staging**: the line deployed to staging. Optional: marked skipped once the ticket moves on without a deploy.
+6. **Release PR**: the squad line → `release/<date>` PR exists (the desk's `releasePrs`, or a link you pasted). Action: Open Release PR… (`hatch pr <line> --remote --destination release/<date> --repo …`, dry run first, only repos with commits on the line, never a second PR).
+7. **Announce**: posted in the release channel. Action: Announce… shows the post (Destination Branch, Source Branch, JIRA, PR = the release PR; several tickets or repos become bullets) with Copy, Open channel (set the link in Settings › Links) and Mark posted. Also done when the desk notes say it was announced. DevDeck never posts to Slack.
+8. **Release Flock**: Flock's review of the release PR. Action: Start Flock Review… (`hatch flock start <line> --repo <owner/repo>`), behind a confirm because it spends a review. Hatch reports nothing on promotion PRs, so the verdict comes from the desk (`releasePrs[].flock`); a review you started shows as running.
+9. **Release merge**: the release managers merge the release PR. DevDeck only shows it.
+10. **Shipped**: the release date has passed with the ticket merged in.
 
 ### Home
 

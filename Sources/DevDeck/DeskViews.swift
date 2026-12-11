@@ -53,6 +53,15 @@ struct DeskPR: Decodable, Hashable {
     var num: String?
     var state: String?
     var url: String?
+    /// Release PRs only: Flock's verdict (`approved`, `reviewing`, `changes_requested`, `not_reviewed`).
+    /// Hatch reports nothing on promotion PRs, so Claude sessions record it here.
+    var flock: String?
+
+    /// `owner/repo`, from the PR URL (the desk's `repo` is usually the short name).
+    var ownerRepo: String? {
+        if let u = url.flatMap(URL.init(string:)), u.pathComponents.count >= 3 { return u.pathComponents[1] + "/" + u.pathComponents[2] }
+        return repo.flatMap { $0.contains("/") ? $0 : nil }
+    }
 }
 
 struct DeskCheck: Decodable, Hashable {

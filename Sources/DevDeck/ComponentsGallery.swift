@@ -77,6 +77,12 @@ struct ComponentsGallery: View {
                 }
             }
             PipelineStrip(states: [.branch: .done, .pr: .done, .review: .current, .staging: .notApplicable])
+            // The 10-step ticket timeline: compact (tables) and full (ticket page).
+            let sample = HatchPipeline(sample: [.done, .done, .done, .done, .skipped, .done, .done, .current, .todo, .todo],
+                                       details: ["Pushed", "#5843 merged", "Passed", "sse-squad-core/plate · b27dda7", "Not deployed (optional)",
+                                                 "#5950 open → release/07dec2026", "Posted 11 Dec", "Not started", "", "Ships 17 Dec"])
+            PipelineView(pipeline: sample).frame(width: PipelineView.width)
+            PipelineTimeline(pipeline: sample)
         }
     }
 

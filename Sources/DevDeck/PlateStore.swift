@@ -47,7 +47,8 @@ struct PlateEntry: Codable, Identifiable, Hashable {
     var blockedSince: Date?
     var droppedReason: String?
     var shippedAt: Date?
-    var announcedAt: Date?           // when you posted the release PR to the release channel (DevDeck never posts)
+    var announcedAt: Date?
+    var releaseFlockAt: Date?        // when you started the release PR's Flock review from DevDeck           // when you posted the release PR to the release channel (DevDeck never posts)
     var releasePR: String?           // a release PR URL you pasted, when the desk has none yet
     var notes: String = ""
     var repro: String = ""
@@ -75,6 +76,7 @@ struct PlateEntry: Codable, Identifiable, Hashable {
         droppedReason = try c.decodeIfPresent(String.self, forKey: .droppedReason)
         shippedAt = try c.decodeIfPresent(Date.self, forKey: .shippedAt)
         announcedAt = try c.decodeIfPresent(Date.self, forKey: .announcedAt)
+        releaseFlockAt = try c.decodeIfPresent(Date.self, forKey: .releaseFlockAt)
         releasePR = try c.decodeIfPresent(String.self, forKey: .releasePR)
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         repro = try c.decodeIfPresent(String.self, forKey: .repro) ?? ""
@@ -132,7 +134,12 @@ private struct PlateFile: Codable {
 
 /// What `hatch status` says about a ticket, as a plate stage.
 enum StageSignal {
+    /// In release only once the release PR is merged (desk `releasePrs`); a release PR that is only
+    /// open leaves the ticket in squad / on staging.
+    @MainActor
     static func suggested(_ entry: HatchStore.TicketEntry?) -> PlateStage? {
+        if let k = entry?.key, let prs = DeskStore.shared.releaseTicket(k)?.releasePrs, !prs.isEmpty,
+           prs.allSatisfy({ $0.state == "merged" }) { return .inRelease }
         guard let s = entry?.status else { return entry?.branch == nil ? nil : .fixing }
         let branches = s.currentBranches
         let prs = branches.flatMap { $0.pull_requests ?? [] }

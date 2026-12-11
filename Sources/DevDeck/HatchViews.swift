@@ -64,13 +64,22 @@ extension HatchStore {
 }
 
 struct HatchPipeline {
-    /// Release PR and Announce follow the squad merge: the squad line → release PR is opened, then
-    /// posted to the release channel (see `withRelease`, which fills them from the desk and the plate).
-    enum Step: Int, CaseIterable { case branch, pr, review, squad, releasePR, announce, staging, release
-        var title: String { ["Branch", "PR", "Review", "Squad", "Release PR", "Announce", "Staging", "Release"][rawValue] }
+    /// The whole path of a ticket. `init(entry)` fills Branch…Staging from `hatch status`; `withRelease`
+    /// fills Release PR…Shipped from the desk and the plate (Hatch has no data on promotion PRs).
+    enum Step: Int, CaseIterable { case branch, pr, review, squad, staging, releasePR, announce, releaseFlock, releaseMerge, shipped
+        var title: String {
+            ["Branch", "PR", "Review", "Squad", "Staging", "Release PR", "Announce", "Release Flock", "Release merge", "Shipped"][rawValue]
+        }
     }
     static let stepCount = Step.allCases.count
-    enum StepState { case done, current, blocked, failed, running, todo }
+    /// `skipped`: Staging is optional, so once the line moves on without a deploy it doesn't block.
+    enum StepState { case done, current, blocked, failed, running, todo, skipped }
+
+    /// For the component gallery.
+    init(sample states: [StepState], details: [String] = []) {
+        self.states = states
+        self.details = details + Array(repeating: "", count: max(0, Self.stepCount - details.count))
+    }
     struct Blocker { var kind: ProbeResult.Kind; var text: String }
 
     var states: [StepState] = Array(repeating: .todo, count: HatchPipeline.stepCount)
@@ -91,7 +100,7 @@ struct HatchPipeline {
         var reached = 0
 
         let B = Step.branch.rawValue, P = Step.pr.rawValue, R = Step.review.rawValue, Q = Step.squad.rawValue
-        let D = Step.staging.rawValue, L = Step.release.rawValue
+        let D = Step.staging.rawValue, L = Step.releaseMerge.rawValue
         if branches.contains(where: { $0.remote_exists == true }) { states[B] = .done; reached = B + 1 }
         if !prs.isEmpty { states[P] = open.contains { $0.draft == true } && merged.isEmpty ? .current : .done; reached = P + 1 }
 
@@ -129,19 +138,17 @@ struct HatchPipeline {
             blocker = blocker ?? Blocker(kind: .error, text: "Deploy \(d.outcome!)" + (d.failure_stage.map { " at \($0)" } ?? ""))
         }
 
-        if merged.contains(where: { $0.base?.hasPrefix("release/") == true || $0.base == "master" }) {
-            states[L] = .done; reached = L + 1
-        }
-        if reached < Self.stepCount, states[reached] == .todo { states[reached] = .current }
+        // A ticket PR merged straight into a release branch (no squad line): the release merge is done.
+        if merged.contains(where: { $0.base?.hasPrefix("release/") == true || $0.base == "master" }) { states[L] = .done }
+        // Steps after Staging are the desk's (`withRelease`), so only mark the current step up to here.
+        if reached <= D, states[reached] == .todo { states[reached] = .current }
         details = Self.details(s, branches: branches, prs: prs, open: open, merged: merged, blocking: blocking)
         if next == nil {
             next = switch reached {
             case B: "Push the branch"
             case P: "Push & open PR"
             case Q: "Merge into a squad line"
-            case Step.releasePR.rawValue: "Open the release PR"
-            case Step.announce.rawValue: "Post to the release channel"
-            default: nil   // release managers merge release PRs
+            default: nil
             }
         }
     }
@@ -151,7 +158,7 @@ extension HatchPipeline {
     private static func details(_ s: TicketStatus, branches: [TicketStatus.Branch], prs: [PullRequest],
                                 open: [PullRequest], merged: [PullRequest], blocking: Int) -> [String] {
         var d = Array(repeating: "", count: stepCount)
-        let D = Step.staging.rawValue, L = Step.release.rawValue
+        let D = Step.staging.rawValue, L = Step.releaseMerge.rawValue
         let pushed = branches.filter { $0.remote_exists == true }.count
         d[0] = branches.isEmpty ? "No branch yet"
             : pushed == branches.count ? (branches.count == 1 ? "Pushed" : "\(pushed) branches pushed")
@@ -160,7 +167,7 @@ extension HatchPipeline {
         if prs.isEmpty { d[1] = "No PR yet" }
         else if prs.count == 1, let pr = prs.first, let n = pr.number {
             let st = pr.merged_at != nil || pr.state == "merged" ? "merged" : pr.draft == true ? "draft" : (pr.state ?? "")
-            d[1] = "#\(n) \(st)"
+            d[1] = "#\(n) \(st)" + (pr.base.map { " → \($0)" } ?? "")
         } else {
             d[1] = [open.isEmpty ? nil : "\(open.count) open", merged.isEmpty ? nil : "\(merged.count) merged"]
                 .compactMap { $0 }.joined(separator: " · ")
@@ -190,7 +197,6 @@ extension HatchPipeline {
         } else { d[D] = "Not deployed" }
 
         if let base = merged.compactMap(\.base).first(where: { $0.hasPrefix("release/") || $0 == "master" }) { d[L] = "Merged into \(base)" }
-        else { d[L] = "Not released" }
         return d
     }
 }
@@ -207,57 +213,72 @@ struct PipelineTimeline: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         PipelineView.dot(state).frame(width: 14, height: 14)
-                        if step != .release {
-                            Rectangle().fill(state == .done ? Tag.green.ink.opacity(0.6) : Theme.ink3.opacity(0.4))
-                                .frame(height: 1.5).padding(.trailing, 6)
+                        if step != .shipped {
+                            Rectangle().fill(PipelineView.lineColor(state)).frame(height: 1.5).padding(.trailing, 6)
                         }
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(step.title).font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(state == .todo ? Theme.ink2 : Theme.ink)
+                            .foregroundStyle(state == .todo || state == .skipped ? Theme.ink2 : Theme.ink)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         Text(PipelineView.label(state).capitalizedFirst)
-                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(color(state))
+                            .font(.system(size: 10.5, weight: .medium)).foregroundStyle(PipelineView.color(state))
                         if !pipeline.details[i].isEmpty {
                             Text(verbatim: pipeline.details[i]).font(.system(size: 11)).foregroundStyle(Theme.ink2)
-                                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.trailing, 10)
+                    .padding(.trailing, 8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .help("\(step.title): \(PipelineView.label(state))" + (pipeline.details[i].isEmpty ? "" : "\n" + pipeline.details[i]))
             }
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.hover.opacity(0.5)))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.sep, lineWidth: 1))
     }
-
-    private func color(_ s: HatchPipeline.StepState) -> Color {
-        switch s { case .done: Tag.green.ink; case .current, .running: Tag.blue.ink; case .blocked: Tag.orange.ink
-        case .failed: Tag.red.ink; case .todo: Theme.ink3 }
-    }
 }
 
 private extension String { var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() } }
 
+/// Compact pipeline for tables: a dot per step with its short name under it (current step in ink),
+/// the state and detail in the tooltip. Needs about 44 pt per step.
 struct PipelineView: View {
     let pipeline: HatchPipeline
+    static let width: CGFloat = 460
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             ForEach(HatchPipeline.Step.allCases, id: \.self) { step in
-                let state = pipeline.states[step.rawValue]
-                HStack(spacing: 0) {
-                    Self.dot(state).help("\(step.title): \(Self.label(state))")
-                    if step != .release {
-                        Rectangle().fill(state == .done ? Tag.green.ink.opacity(0.6) : Theme.ink3.opacity(0.5))
-                            .frame(height: 1.5)
+                let i = step.rawValue
+                let state = pipeline.states[i]
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 0) {
+                        Self.dot(state).frame(width: 12, height: 12)
+                        if step != .shipped {
+                            Rectangle().fill(Self.lineColor(state)).frame(height: 1.5)
+                        }
                     }
+                    Text(step.title)
+                        .font(.system(size: 9, weight: state == .current || state == .blocked ? .semibold : .regular))
+                        .foregroundStyle(state == .current || state == .blocked ? Theme.ink : Theme.ink3)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, 2)
                 }
-                .frame(maxWidth: step == .release ? 12 : .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help("\(step.title): \(Self.label(state))" + (pipeline.details[i].isEmpty ? "" : "\n" + pipeline.details[i]))
             }
         }
-        .frame(height: 14)
+    }
+
+    static func lineColor(_ s: HatchPipeline.StepState) -> Color {
+        s == .done || s == .skipped ? Tag.green.ink.opacity(0.6) : Theme.ink3.opacity(0.4)
+    }
+
+    static func color(_ s: HatchPipeline.StepState) -> Color {
+        switch s { case .done: Tag.green.ink; case .current, .running: Tag.blue.ink; case .blocked: Tag.orange.ink
+        case .failed: Tag.red.ink; case .todo, .skipped: Theme.ink3 }
     }
 
     @ViewBuilder static func dot(_ state: HatchPipeline.StepState) -> some View {
@@ -268,12 +289,13 @@ struct PipelineView: View {
         case .failed: Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(Tag.red.ink)
         case .running: ProgressView().controlSize(.mini).frame(width: 12, height: 12)
         case .todo: Image(systemName: "circle").font(.system(size: 9)).foregroundStyle(Theme.ink3)
+        case .skipped: Image(systemName: "minus.circle").font(.system(size: 9)).foregroundStyle(Theme.ink3)
         }
     }
 
     static func label(_ s: HatchPipeline.StepState) -> String {
         switch s { case .done: "done"; case .current: "current"; case .blocked: "blocked"
-        case .failed: "failed"; case .running: "running"; case .todo: "not yet" }
+        case .failed: "failed"; case .running: "running"; case .todo: "not yet"; case .skipped: "skipped" }
     }
 }
 
@@ -553,8 +575,8 @@ struct HatchHomeView: View {
         TableColumn(h("Jira", \TicketRowModel.jira), value: \TicketRowModel.jira) { r in
             if r.jira.isEmpty { Text("—").foregroundStyle(Theme.ink3) } else { JiraPill(status: r.jira) }
         }
-        .width(min: 80, ideal: 120)
-        TableColumn(h("Pipeline", \TicketRowModel.progress), value: \TicketRowModel.progress) { r in PipelineView(pipeline: r.pipeline) }.width(min: 160, ideal: 240)
+        .width(min: 110, ideal: 130)
+        TableColumn(h("Pipeline", \TicketRowModel.progress), value: \TicketRowModel.progress) { r in PipelineView(pipeline: r.pipeline).frame(width: PipelineView.width) }.width(min: PipelineView.width + 10, ideal: PipelineView.width + 10)
         TableColumn(h("Next", \TicketRowModel.nextSort), value: \TicketRowModel.nextSort) { r in
             HStack(spacing: 6) {
                 if let b = r.pipeline.blocker {
@@ -750,6 +772,8 @@ struct TicketView: View {
                 Button("Merge into Squad Line…") { mergeSheet = true }
                 Button("Open Release PR…") { releasePRSheet = true }
                 Button("Announce Release PR…") { announceSheet = true }
+                Button("Start Release Flock Review…") { flockAsk = releaseFlockAsk }
+                    .disabled(releaseFlockAsk == nil || p.states[HatchPipeline.Step.releaseFlock.rawValue] != .current)
                 Divider()
                 Button("Copy Review Message…") { reviewMessage = true }
             } label: {
@@ -762,6 +786,7 @@ struct TicketView: View {
                 case "Push & open PR", "Push the branch": prSheet = true
                 case "Open the release PR": releasePRSheet = true
                 case "Post to the release channel": announceSheet = true
+                case "Start the release Flock review": flockAsk = releaseFlockAsk
                 default: store.selectedActionID = HatchNav.squad   // deploy / release happen on the line
                 }
             }
@@ -779,16 +804,15 @@ struct TicketView: View {
         .alert(flockAsk?.title ?? "", isPresented: Binding(get: { flockAsk != nil }, set: { if !$0 { flockAsk = nil } }),
                presenting: flockAsk) { ask in
             Button(ask.confirm) {
-                hatch.startJob(title: ask.jobTitle, args: ask.args) { _ in
-                    flock = nil
-                    Task { await hatch.refreshTicket(key) }
-                }
+                ask.run(hatch) { flock = nil; Task { await hatch.refreshTicket(key) } }
             }
             Button("Cancel", role: .cancel) {}
         } message: { ask in
             Text(ask.message)
         }
     }
+
+    private var releaseFlockAsk: FlockAsk? { FlockAsk.release(for: fixKeys, hatch: hatch) }
 
     /// This ticket and any fixed in the same PR: they share one release PR and one post.
     private var fixKeys: [String] {
@@ -952,17 +976,56 @@ struct FlockAsk {
     var key: String
     var repo: String?
     var recheck: Bool
+    /// A release PR review: `key` is the squad line (it names the promotion PR), one job per repo,
+    /// and these plate entries get `releaseFlockAt` when it starts.
+    var releaseRepos: [String] = []
+    var releaseKeys: [String] = []
+
+    static func release(line: String, repos: [String], keys: [String]) -> FlockAsk {
+        FlockAsk(key: line, repo: nil, recheck: false, releaseRepos: repos, releaseKeys: keys)
+    }
+    /// Flock review of the release PR(s): `hatch flock start <line> --repo <owner/repo>` per repo.
+    @MainActor
+    static func release(for keys: [String], hatch: HatchStore) -> FlockAsk? {
+        let ctx = ReleaseContext(keys: keys, hatch: hatch)
+        guard let line = ctx.line else { return nil }
+        var repos: [String] = []
+        for r in ctx.releasePRs.compactMap(\.ownerRepo) where !repos.contains(r) { repos.append(r) }
+        return repos.isEmpty ? nil : .release(line: line, repos: repos, keys: keys)
+    }
+
+    /// Runs the confirmed command(s) as jobs; a release review that starts is noted on the plate.
+    @MainActor
+    func run(_ hatch: HatchStore, done: @escaping () -> Void) {
+        for job in jobs {
+            hatch.startJob(title: job.title, args: job.args) { out in
+                if out.code == 0 { for k in releaseKeys { PlateStore.shared.update(k) { $0.releaseFlockAt = Date() } } }
+                done()
+            }
+        }
+    }
+
+    /// The commands to run: one for a ticket, one per repository for a release PR.
+    var jobs: [(title: String, args: [String])] {
+        releaseRepos.isEmpty ? [(jobTitle, args)]
+            : releaseRepos.map { ("Release Flock \(key) · \(repoShort($0))", ["flock", "start", key, "--repo", $0]) }
+    }
 
     static func start(_ key: String, repo: String?) -> FlockAsk { FlockAsk(key: key, repo: repo, recheck: false) }
     static func recheck(_ key: String, repo: String?) -> FlockAsk { FlockAsk(key: key, repo: repo, recheck: true) }
 
     private var scope: String { repo.map { repoShort($0) } ?? "every open PR of \(key)" }
-    var title: String { recheck ? "Re-verify \(scope) with Flock?" : "Start a Flock review of \(scope)?" }
+    var title: String {
+        !releaseRepos.isEmpty ? "Start a Flock review of the release PR?"
+            : recheck ? "Re-verify \(scope) with Flock?" : "Start a Flock review of \(scope)?"
+    }
     var confirm: String { recheck ? "Re-verify" : "Start Review" }
     var jobTitle: String { (recheck ? "Flock re-verify " : "Flock review ") + (repo.map { "\(key) · \(repoShort($0))" } ?? key) }
     var args: [String] { ["flock", recheck ? "recheck" : "start", key] + (repo.map { ["--repo", $0] } ?? []) }
     var message: String {
-        recheck
+        !releaseRepos.isEmpty
+            ? "This spends a Flock review of the \(key) → release PR in \(releaseRepos.map(repoShort).joined(separator: ", "))."
+            : recheck
             ? "Flock re-checks its findings against the latest commits. This spends a Flock review when there are new commits since the last one."
             : "This spends a Flock review. Pull requests Flock already reviewed are left alone; re-verify those instead."
     }

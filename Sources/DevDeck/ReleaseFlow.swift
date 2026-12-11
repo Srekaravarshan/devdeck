@@ -83,38 +83,115 @@ struct ReleaseContext {
 }
 
 extension HatchPipeline {
-    /// Fills the Release PR and Announce steps (and a merged release PR) from the desk and the plate.
+    /// Fills the steps Hatch can't see (Release PR, Announce, Release Flock, Release merge, Shipped) from
+    /// the desk and the plate, marks Staging skipped once the line moves on without a deploy, and adds
+    /// the desk's gate checks to Review.
     @MainActor
     func withRelease(_ keys: [String], hatch: HatchStore) -> HatchPipeline {
         var p = self
         let ctx = ReleaseContext(keys: keys, hatch: hatch)
-        let Q = Step.squad.rawValue, RP = Step.releasePR.rawValue, A = Step.announce.rawValue, L = Step.release.rawValue
+        let desk = DeskStore.shared, plate = PlateStore.shared
+        let R = Step.review.rawValue, Q = Step.squad.rawValue, ST = Step.staging.rawValue
+        let RP = Step.releasePR.rawValue, A = Step.announce.rawValue, RF = Step.releaseFlock.rawValue
+        let RM = Step.releaseMerge.rawValue, SH = Step.shipped.rawValue
+        let tickets = keys.compactMap { desk.releaseTicket($0) }
+
+        // Squad: the desk knows too (squadLine / status merged), e.g. before Hatch answers.
+        if p.states[Q] != .done, let line = ctx.line, tickets.contains(where: { $0.squadLine == line || $0.status == "merged" }) {
+            p.states[Q] = .done
+            p.details[Q] = line
+        }
         let squadDone = p.states[Q] == .done
+        if squadDone, let line = ctx.line {
+            let sha = (hatch.squadStatus[line]?.repositories ?? []).flatMap { $0.merges ?? [] }
+                .first { keys.contains($0.ticket ?? "") && $0.outcome == "merged" }?.sha
+            p.details[Q] = line + (sha.map { " · " + $0.prefix(7) } ?? "")
+            if p.states[R] != .done { p.states[R] = .done; p.details[R] = "Passed (squad-merged)" }
+        } else if p.states[R] != .blocked {
+            // Review: the gates squad-merge checks, as the desk records them (CI, approval, Hawk, docs, cases).
+            let failing = tickets.flatMap { $0.checks ?? [] }.filter { $0.ok != true }.compactMap(\.label)
+            if !failing.isEmpty, p.states[R] == .done || p.states[R] == .current {
+                p.states[R] = .current
+                p.details[R] = "Missing: " + Array(NSOrderedSet(array: failing)).compactMap { $0 as? String }.joined(separator: ", ")
+            }
+        }
+        if squadDone, [.todo, .current].contains(p.states[ST]) {
+            p.states[ST] = .skipped
+            p.details[ST] = "Not deployed (optional)"
+        }
+        // Not on the line yet: the line's release PR (opened for tickets already merged) isn't this one's.
+        guard squadDone else {
+            for i in RP...SH { p.states[i] = .todo; p.details[i] = "" }
+            p.details[SH] = ctx.release?.releaseDate.map { "Ships " + $0.formatted(.dateTime.day().month(.abbreviated)) } ?? ""
+            return p
+        }
+
         if ctx.hasReleasePR {
             p.states[RP] = .done
             let first = ctx.releasePRs.first
-            p.details[RP] = ctx.releasePRs.count > 1 ? "\(ctx.releasePRs.count) PRs"
-                : first.map { "#\($0.num ?? "?") \($0.state ?? "")" } ?? "Pasted link"
+            p.details[RP] = ctx.releasePRs.count > 1 ? "\(ctx.releasePRs.count) PRs → \(ctx.destination ?? "release")"
+                : first.map { "#\($0.num ?? "?") \($0.state ?? "") → \(ctx.destination ?? "release")" } ?? "Pasted link"
         } else {
             p.states[RP] = squadDone ? .current : .todo
             p.details[RP] = squadDone ? "Not opened" + (ctx.destination.map { " into \($0)" } ?? "") : ""
         }
+
+        let notesSayPosted = tickets.contains { t in
+            let n = (t.notes ?? "").lowercased()
+            return n.contains("announced") || n.contains("posted to #") || n.contains("posted in #")
+        }
         if let at = ctx.announcedAt {
             p.states[A] = .done
             p.details[A] = "Posted " + at.formatted(.dateTime.day().month(.abbreviated))
+        } else if notesSayPosted && ctx.hasReleasePR {
+            p.states[A] = .done
+            p.details[A] = "Posted (desk notes)"
         } else {
             p.states[A] = ctx.hasReleasePR ? .current : .todo
             p.details[A] = ctx.hasReleasePR ? "Not posted" : ""
         }
-        if ctx.releaseMerged {
-            p.states[L] = .done
-            p.details[L] = "Merged into \(ctx.destination ?? "release")"
+
+        let verdicts = ctx.releasePRs.compactMap(\.flock)
+        let startedAt = keys.compactMap { plate.entry($0)?.releaseFlockAt }.max()
+        if !verdicts.isEmpty, verdicts.allSatisfy({ $0 == "approved" || $0 == "clean" }) {
+            p.states[RF] = .done; p.details[RF] = "Approved"
+        } else if verdicts.contains(where: { $0 == "changes_requested" }) {
+            p.states[RF] = .blocked; p.details[RF] = "Changes requested"
+        } else if verdicts.contains(where: { $0 == "reviewing" || $0 == "reverifying" }) {
+            p.states[RF] = .running; p.details[RF] = "Reviewing"
+        } else if let at = startedAt {
+            p.states[RF] = .running; p.details[RF] = "Started " + at.formatted(date: .omitted, time: .shortened)
+        } else {
+            p.states[RF] = p.states[A] == .done ? .current : .todo
+            p.details[RF] = p.states[A] == .done ? "Not started" : ""
         }
-        let releaseNexts = ["Open the release PR", "Post to the release channel", "Deploy the squad line", "Release-merge"]
-        if p.next == nil || releaseNexts.contains(p.next!) {
-            if squadDone && !ctx.hasReleasePR { p.next = "Open the release PR" }
-            else if ctx.hasReleasePR && ctx.announcedAt == nil { p.next = "Post to the release channel" }
-            else if p.next.map(releaseNexts.prefix(2).contains) == true { p.next = nil }
+
+        if ctx.releaseMerged || p.states[RM] == .done {
+            p.states[RM] = .done
+            p.details[RM] = "Merged into \(ctx.destination ?? "release")"
+        } else if p.states[RF] == .done {
+            p.states[RM] = .current
+            p.details[RM] = "Waiting for release managers"
+        } else { p.states[RM] = .todo; p.details[RM] = "" }
+
+        let shipDate = ctx.release?.releaseDate
+        let shippedOnPlate = keys.contains { plate.entry($0)?.stage == .shipped }
+        if p.states[RM] == .done, (shipDate.map { $0 <= Date() } ?? false) || shippedOnPlate {
+            p.states[SH] = .done
+            p.details[SH] = shipDate.map { "Released " + $0.formatted(.dateTime.day().month(.abbreviated)) } ?? "Shipped"
+        } else {
+            p.states[SH] = p.states[RM] == .done ? .current : .todo
+            p.details[SH] = shipDate.map { "Ships " + $0.formatted(.dateTime.day().month(.abbreviated)) } ?? ""
+        }
+
+        // The next step, once the ticket is past the squad merge.
+        if squadDone {
+            p.next = switch true {
+            case p.states[RP] == .current: "Open the release PR"
+            case p.states[A] == .current: "Post to the release channel"
+            case p.states[RF] == .current: "Start the release Flock review"
+            default: nil   // waiting on Flock or the release managers
+            }
         }
         return p
     }

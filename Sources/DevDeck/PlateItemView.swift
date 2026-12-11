@@ -15,6 +15,7 @@ struct PlatePanel<Timeline: View>: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
     @State private var sheet: Sheet?
+    @State private var flockAsk: FlockAsk?
     @State private var releasePopover = false
 
     enum Sheet: String, Identifiable { case start, drop, block, pr, comment, releasepr, announce; var id: String { rawValue } }
@@ -143,8 +144,9 @@ struct PlatePanel<Timeline: View>: View {
         case "Post to the release channel": .announce
         default: nil
         }
+        let releaseFlock = hatchNext == "Start the release Flock review" ? FlockAsk.release(for: groupKeys, hatch: hatch) : nil
         // Once the release steps are current, an old hand-written next step is stale.
-        let text = (release != nil ? hatchNext : nil) ?? e.nextStep ?? hatchNext ?? defaultNext(e)
+        let text = (release != nil || releaseFlock != nil ? hatchNext : nil) ?? e.nextStep ?? hatchNext ?? defaultNext(e)
         return HStack(spacing: Space.m) {
             Image(systemName: "arrow.right.circle.fill").foregroundStyle(Theme.accentInk).font(.system(size: 18))
             VStack(alignment: .leading, spacing: 2) {
@@ -157,6 +159,9 @@ struct PlatePanel<Timeline: View>: View {
                     Label(release == .releasepr ? "Open Release PR…" : "Announce…", systemImage: release == .releasepr ? "arrow.triangle.pull" : "megaphone")
                 }
                 .buttonStyle(.dsPrimary)
+            } else if let releaseFlock {
+                Button { flockAsk = releaseFlock } label: { Label("Start Flock Review…", systemImage: "checkmark.shield") }
+                    .buttonStyle(.dsPrimary)
             } else {
             switch e.stage {
             case .picked, .reproducing:
@@ -175,6 +180,12 @@ struct PlatePanel<Timeline: View>: View {
         }
         .padding(Space.l)
         .background(Theme.accentBg, in: .rect(cornerRadius: Radius.card))
+        // Spends a Flock review: only ever from this confirm.
+        .alert(flockAsk?.title ?? "", isPresented: Binding(get: { flockAsk != nil }, set: { if !$0 { flockAsk = nil } }),
+               presenting: flockAsk) { ask in
+            Button(ask.confirm) { ask.run(hatch) { Task { await hatch.refreshTicket(key) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { ask in Text(ask.message) }
     }
 
     // MARK: Links

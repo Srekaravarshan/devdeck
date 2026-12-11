@@ -76,15 +76,15 @@ struct ReleasePageView: View {
     @TableColumnBuilder<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>>
     private func columns(_ h: SortHeader<ReleaseRowModel>) -> some TableColumnContent<ReleaseRowModel, KeyPathComparator<ReleaseRowModel>> {
         TableColumn(h("Ticket", \ReleaseRowModel.title), value: \ReleaseRowModel.title) { r in ticketCell(r) }
-            .width(min: 260, ideal: 420)
+            .width(min: 200, ideal: 260)
         TableColumn(h("Jira", \ReleaseRowModel.jiraStatus), value: \ReleaseRowModel.jiraStatus) { r in jiraCell(r) }
-            .width(min: 110, ideal: 140)
+            .width(min: 110, ideal: 120)
         TableColumn(h("Stage", \ReleaseRowModel.progress), value: \ReleaseRowModel.progress) { r in stageCell(r) }
-            .width(min: 150, ideal: 180)
+            .width(min: PipelineView.width + 10, ideal: PipelineView.width + 10)
         TableColumn("Squad PR") { r in prCell(r.squadPRs, muted: r.squadMerged, line: r.line.map { "Ticket PR into \($0)" }) }
-            .width(min: 80, ideal: 110)
+            .width(min: 80, ideal: 95)
         TableColumn("Release PR") { r in releaseCell(r) }
-            .width(min: 80, ideal: 110)
+            .width(min: 80, ideal: 95)
         TableColumn(h("Gate", \ReleaseRowModel.gateSort), value: \ReleaseRowModel.gateSort) { r in gateCell(r) }
             .width(min: 60, ideal: 90)
     }
@@ -116,11 +116,12 @@ struct ReleasePageView: View {
     @ViewBuilder private func stageCell(_ r: ReleaseRowModel) -> some View {
         if let p = r.pipeline {
             VStack(alignment: .leading, spacing: 3) {
-                PipelineView(pipeline: p).frame(width: 150)
+                PipelineView(pipeline: p).frame(width: PipelineView.width)
                 Text(verbatim: mergeLine(p)).font(.dsCaption).lineLimit(1)
                     .foregroundStyle(p.states[HatchPipeline.Step.squad.rawValue] == .done ? Tag.green.ink : Theme.ink2)
                     .help(mergeLine(p) + (r.tickets.count > 1 ? "\nPipeline from \(r.pipelineKey ?? "")" : ""))
             }
+            .padding(.vertical, 4)
         } else if r.tickets.contains(where: { hatch.ticket($0.key)?.loading == true }) {
             Text("Loading…").font(.dsCaption).foregroundStyle(Theme.ink3)
         } else {
