@@ -58,6 +58,7 @@ struct BugPoolView: View {
         SortKey("area", "Area", \PoolBug.areaSort), SortKey("jira", "Jira", \PoolBug.jiraSort), SortKey("age", "Age", \PoolBug.ageSort),
         SortKey("effort", "Effort", \PoolBug.effortSort), SortKey("fix", "Fix", \PoolBug.fixSort), SortKey("prs", "PRs", \PoolBug.prSort),
         SortKey("labels", "Labels", \PoolBug.labelSort), SortKey("plate", "Plate", \PoolBug.plateOrder),
+        SortKey("stack", "Stack", \PoolBug.stackSort),
     ]
 
     var body: some View {
@@ -144,9 +145,15 @@ struct BugPoolView: View {
             }
         }
         .width(min: 200, ideal: 380)
-        TableColumn(h("Area", \PoolBug.areaSort), value: \PoolBug.areaSort) { b in Text(b.area ?? "—").font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }
-            .width(min: 60, ideal: 110)
-        TableColumn(h("Jira", \PoolBug.jiraSort), value: \PoolBug.jiraSort) { b in if let s = b.jiraStatus { JiraPill(status: s) } }.width(min: 70, ideal: 96)
+        Group {
+            TableColumn(h("Stack", \PoolBug.stackSort), value: \PoolBug.stackSort) { b in
+                if let s = b.stack { TagPill(text: s.rawValue, tag: s.tag) } else { Text("—").foregroundStyle(Theme.ink3) }
+            }
+            .width(min: 50, ideal: 60)
+            TableColumn(h("Area", \PoolBug.areaSort), value: \PoolBug.areaSort) { b in Text(b.area ?? "—").font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }
+                .width(min: 60, ideal: 110)
+            TableColumn(h("Jira", \PoolBug.jiraSort), value: \PoolBug.jiraSort) { b in if let s = b.jiraStatus { JiraPill(status: s) } }.width(min: 70, ideal: 96)
+        }
         TableColumn(h("Labels", \PoolBug.labelSort), value: \PoolBug.labelSort) { b in
             if b.labels.isEmpty { Text("—").foregroundStyle(Theme.ink3) }
             else { HStack(spacing: 4) { ForEach(b.labels, id: \.self) { Pill(text: $0) } }.help(b.labels.joined(separator: ", ")) }

@@ -409,6 +409,7 @@ struct PoolBug: Identifiable, Hashable {
     var duplicateOf: String?
     var release: String?          // the desk release it's tracked in, if any
     var labels: [String] = []     // Jira labels
+    var stack: Stack?             // frontend, backend or both
     var plateOrder = 99           // board column index when on the plate (filled by the pool view, for sorting)
     var id: String { key }
 
@@ -422,6 +423,7 @@ struct PoolBug: Identifiable, Hashable {
     var fixSort: Int { FixState.allCases.firstIndex(of: fix) ?? 0 }
     var prSort: Int { prs.count }
     var labelSort: String { labels.isEmpty ? "~" : labels.sorted().joined(separator: " ") }
+    var stackSort: Int { stack.map { Stack.allCases.firstIndex(of: $0) ?? 9 } ?? 9 }
 
     var isUrgent: Bool { ["Urgent", "Highest", "Blocker", "Critical"].contains(priority ?? "") }
     var ageDays: Int? { updated.map { Int(Date().timeIntervalSince($0) / 86_400) } }
@@ -430,6 +432,43 @@ struct PoolBug: Identifiable, Hashable {
         if d >= 365 { return "\(d / 365)y" }
         if d >= 30 { return "\(d / 30)mo" }
         return "\(d)d"
+    }
+}
+
+/// Which side of the product a bug's fix lives on.
+enum Stack: String, CaseIterable {
+    case frontend = "FE", backend = "BE", both = "Both"
+
+    /// `FE` / `BE` / `Both` (any case, or the full words) from the desk.
+    init?(desk value: String?) {
+        switch value?.lowercased() {
+        case "fe", "frontend", "front-end", "front end": self = .frontend
+        case "be", "backend", "back-end", "back end": self = .backend
+        case "both", "fe+be", "full-stack", "fullstack": self = .both
+        default: return nil
+        }
+    }
+
+    /// Works it out from the PRs' repo names: a repo whose name says frontend or backend.
+    /// A repo that says neither (a full-stack app) gives no answer on its own.
+    init?(prs: [DeskPR]) {
+        let repos = prs.compactMap { $0.repo?.lowercased() }
+        let fe = repos.contains { $0.contains("frontend") || $0.hasSuffix("-fe") || $0.contains("-ui") }
+        let be = repos.contains { $0.contains("backend") || $0.hasSuffix("-be") || $0.contains("-api") }
+        switch (fe, be) {
+        case (true, true): self = .both
+        case (true, false): self = .frontend
+        case (false, true): self = .backend
+        default: return nil
+        }
+    }
+
+    var tag: Tag {
+        switch self {
+        case .frontend: .blue
+        case .backend: .orange
+        case .both: .green
+        }
     }
 }
 
@@ -463,7 +502,8 @@ extension DeskStore {
                            updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
                            effort: Effort(rawValue: t?.effort ?? tr.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,
                            note: t?.fixNote ?? tr.note, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
-                           release: release(of: key)?.id, labels: b?.labels ?? rt?.labels ?? [])
+                           release: release(of: key)?.id, labels: b?.labels ?? rt?.labels ?? [],
+                           stack: Stack(desk: t?.stack) ?? Stack(prs: prs))
         }
     }
 

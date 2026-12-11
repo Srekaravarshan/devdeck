@@ -179,6 +179,8 @@ struct DeskTest: Decodable {
     var setup: String?
     var fix: String?
     var fixNote: String?
+    /// Where the fix lives: `FE`, `BE` or `Both`. Optional; the pool works it out from PR repos when unset.
+    var stack: String?
 }
 
 /// One bug on the Bugs page: test record joined with the ticket's Jira info.
