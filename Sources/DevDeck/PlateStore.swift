@@ -408,6 +408,7 @@ struct PoolBug: Identifiable, Hashable {
     var waitingOn: String?
     var duplicateOf: String?
     var release: String?          // the desk release it's tracked in, if any
+    var labels: [String] = []     // Jira labels
     var plateOrder = 99           // board column index when on the plate (filled by the pool view, for sorting)
     var id: String { key }
 
@@ -420,6 +421,7 @@ struct PoolBug: Identifiable, Hashable {
     var effortSort: Int { effort.flatMap { Effort.allCases.firstIndex(of: $0) } ?? 9 }
     var fixSort: Int { FixState.allCases.firstIndex(of: fix) ?? 0 }
     var prSort: Int { prs.count }
+    var labelSort: String { labels.isEmpty ? "~" : labels.sorted().joined(separator: " ") }
 
     var isUrgent: Bool { ["Urgent", "Highest", "Blocker", "Critical"].contains(priority ?? "") }
     var ageDays: Int? { updated.map { Int(Date().timeIntervalSince($0) / 86_400) } }
@@ -461,7 +463,7 @@ extension DeskStore {
                            updated: b?.updated.flatMap { parseISO($0) ?? parseDay($0) }, url: b?.url ?? rt?.url, prs: prs,
                            effort: Effort(rawValue: t?.effort ?? tr.effort ?? ""), area: t?.area ?? tr.area, setup: t?.setup ?? tr.setup,
                            note: t?.fixNote ?? tr.note, fix: fix, waitingOn: tr.waitingOn, duplicateOf: tr.duplicateOf,
-                           release: release(of: key)?.id)
+                           release: release(of: key)?.id, labels: b?.labels ?? rt?.labels ?? [])
         }
     }
 
