@@ -97,7 +97,7 @@ struct BugPoolView: View {
             }
         } empty: {
             EmptyStateView(systemImage: "ladybug", title: "No bugs in the snapshot",
-                           message: "The pool reads ~/.config/devdeck/cutoff-desk.json. Ask Claude to “sync the desk to DevDeck” to fill it.",
+                           message: "The pool reads ~/.config/devdeck/cutoff-desk.json. Press Sync in the toolbar to fetch your Jira bugs (set up Jira in Settings › Desk sync), or ask Claude to sync the desk.",
                            actionTitle: "Show file") { NSWorkspace.shared.activateFileViewerSelecting([DeskStore.fileURL]) }
         }
         .overlay(alignment: .top) { if let e = desk.error ?? plate.error { ErrorBanner(message: e) } }

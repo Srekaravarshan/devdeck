@@ -57,7 +57,7 @@ struct CollectionPageView: View {
             Button("Copy Keys") { copy(rows.filter { keys.contains($0.key) }.map(\.key).joined(separator: " ")) }
         } empty: {
             EmptyStateView(systemImage: "list.number", title: "Nothing in this collection",
-                           message: "A Claude session fills it from the desk file (a work item of kind \"collection\").")
+                           message: "Collections are optional and Claude-made: ask a Claude session with the desk skill to rank tickets into one (a work item of kind \"collection\").")
         }
         .navigationTitle(work?.title ?? "Collection")
     }

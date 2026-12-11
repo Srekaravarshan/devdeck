@@ -1,0 +1,10 @@
+{
+ "jiraSite": "https://your-site.atlassian.net",
+ "githubOrg": "your-org",
+ "calendar": {
+  "slackCanvasId": "F0XXXXXXXXX",
+  "timezone": "Asia/Kolkata",
+  "cutoffTime": "23:59"
+ },
+ "releaseChannelUrl": ""
+}

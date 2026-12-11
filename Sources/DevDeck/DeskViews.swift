@@ -4,8 +4,9 @@ import SwiftUI
 // The Desk section: releases, work items, todos, Jira backlog and bug test records, from
 // `~/.config/devdeck/cutoff-desk.json`. Claude sessions keep that file current and it is the one source
 // of truth for release membership, Jira info, PRs, branches and testing (effort / area / setup / fix note).
-// DevDeck writes it only for an explicit user edit of one of those (`DeskStore.moveTickets`,
-// `setTesting`), through `DeskEdit`, which keeps the file's format; everything else is read-only.
+// DevDeck writes it for an explicit user edit (`DeskStore.moveTickets`, `setTesting`, manual releases) and
+// from its own Jira / GitHub sync (DeskSync.swift, fields listed in DeskMerge.swift), always through
+// `DeskStore.write`, which keeps the file's format.
 
 // MARK: - Navigation
 
@@ -21,7 +22,23 @@ enum DeskNav {
 /// Detail pane for a `desk:` selection.
 struct DeskDetail: View {
     let id: String
+    @State private var addingRelease = false
+
     var body: some View {
+        page
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if id == DeskNav.releases || id.hasPrefix(DeskNav.releasePrefix) {
+                        Button { addingRelease = true } label: { Label("Add Release", systemImage: "calendar.badge.plus") }
+                            .help("Add a release by hand (name, cutoff, release day)")
+                    }
+                    DeskSyncToolbar()
+                }
+            }
+            .sheet(isPresented: $addingRelease) { ReleaseEditSheet(editing: nil) }
+    }
+
+    @ViewBuilder private var page: some View {
         switch id {
         case DeskNav.work: DeskWorkView()
         case DeskNav.todos: DeskTodosView()
@@ -56,6 +73,8 @@ struct DeskPR: Decodable, Hashable {
     /// Release PRs only: Flock's verdict (`approved`, `reviewing`, `changes_requested`, `not_reviewed`).
     /// Hatch reports nothing on promotion PRs, so Claude sessions record it here.
     var flock: String?
+    /// GitHub's review decision (`approved`, `changes_requested`, `review_required`); DevDeck's sync sets it.
+    var review: String?
 
     /// `owner/repo`, from the PR URL (the desk's `repo` is usually the short name).
     var ownerRepo: String? {
@@ -84,6 +103,10 @@ struct DeskReleaseTicket: Decodable, Identifiable, Hashable {
     var squadLine: String?
     /// The promotion PR(s) from the squad line into this release branch: the ones that get announced.
     var releasePrs: [DeskPR]?
+    var type: String?
+    var priority: String?
+    var labels: [String]?
+    var fixVersions: [String]?
     var id: String { key }
 }
 
@@ -94,7 +117,10 @@ struct DeskRelease: Decodable, Identifiable {
     var release: String?
     var notes: String?
     var tickets: [DeskReleaseTicket]?
+    /// "manual": added in DevDeck (Releases › Add Release); otherwise from Claude's calendar sync.
+    var source: String?
 
+    var isManual: Bool { source == "manual" }
     var cutoffDate: Date? { cutoff.flatMap(parseISO) }
     var releaseDate: Date? { release.flatMap(parseDay) }
 }
@@ -142,6 +168,8 @@ struct DeskBacklogItem: Decodable, Identifiable {
     var updated: String?
     var url: String?
     var prs: [DeskPR]?
+    var labels: [String]?
+    var fixVersions: [String]?
     var id: String { key }
 }
 
@@ -224,6 +252,8 @@ final class DeskStore: ObservableObject {
     func start() {
         if snapshot == nil { load() }
         guard watcher == nil else { return }
+        // The folder must exist to be watched; a new install has none until the first sync.
+        try? FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let fd = open(Self.fileURL.deletingLastPathComponent().path, O_EVTONLY)
         guard fd >= 0 else { return }
         let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
@@ -252,7 +282,7 @@ final class DeskStore: ObservableObject {
     func info(_ key: String) -> (title: String?, status: String?, priority: String?, url: String?) {
         if let b = backlog.first(where: { $0.key == key }) { return (b.title, b.jiraStatus, b.priority, b.url) }
         for r in releases {
-            if let t = r.tickets?.first(where: { $0.key == key }) { return (t.title, t.jiraStatus, nil, t.url) }
+            if let t = r.tickets?.first(where: { $0.key == key }) { return (t.title, t.jiraStatus, t.priority, t.url) }
         }
         return (nil, nil, nil, nil)
     }
@@ -324,14 +354,38 @@ final class DeskStore: ObservableObject {
         return write { try DeskEdit.setTesting($0, keys: keys, field: field, value: v) }
     }
 
+    /// Adds a release by hand, or changes the dates of one added in the app.
+    @discardableResult
+    func saveRelease(name: String, cutoff: Date, releaseDay: String, editing: String? = nil) -> Bool {
+        write(allowCreate: true) { try DeskMerge.saveRelease($0, name: name, cutoff: cutoff, releaseDay: releaseDay, editing: editing) }
+    }
+
+    @discardableResult
+    func deleteRelease(_ id: String) -> Bool {
+        write { try DeskMerge.deleteRelease($0, id: id) }
+    }
+
     /// Re-reads the file (a Claude session may have just written it), applies the edit, writes
-    /// `cutoff-desk.json.tmp` and renames it over the file. Never during snapshots.
+    /// `cutoff-desk.json.tmp` and renames it over the file; skips the write when the edit changes nothing.
+    /// With `allowCreate` a missing file is created (the edit gets nil). Never during snapshots.
     @discardableResult
     func write(_ edit: (Data) throws -> Data) -> Bool {
+        write(allowCreate: false) { data in
+            guard let data else { throw CocoaError(.fileReadNoSuchFile) }
+            return try edit(data)
+        }
+    }
+
+    @discardableResult
+    func write(allowCreate: Bool, _ edit: (Data?) throws -> Data) -> Bool {
         guard ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] == nil else { return false }
         do {
-            let data = try Data(contentsOf: Self.fileURL)
+            let exists = FileManager.default.fileExists(atPath: Self.fileURL.path)
+            let data = exists ? try Data(contentsOf: Self.fileURL) : nil
+            if !exists, !allowCreate { throw CocoaError(.fileReadNoSuchFile) }
             let out = try edit(data)
+            if out == data { return true }
+            try FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             let tmp = Self.fileURL.appendingPathExtension("tmp")
             try out.write(to: tmp)
             guard rename(tmp.path, Self.fileURL.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -355,7 +409,13 @@ final class DeskStore: ObservableObject {
         releases.filter { ($0.cutoffDate ?? .distantPast) > Date() }.min { ($0.cutoffDate ?? .distantFuture) < ($1.cutoffDate ?? .distantFuture) }
     }
 
-    var exportedAt: Date? { snapshot?.exportedAt.flatMap(parseISO) }
+    /// When the desk was last known current: the file's `exportedAt`, or a later sync that found nothing to change
+    /// (those don't rewrite the file).
+    var exportedAt: Date? {
+        let file = snapshot?.exportedAt.flatMap(parseISO)
+        let synced = [DeskSync.shared.jira.at, DeskSync.shared.github.at].compactMap { $0 }.max()
+        return [file, synced].compactMap { $0 }.max()
+    }
 }
 
 // MARK: - Filters (Linear-style: "Filter" menu → "<field> is <values> ×" pills)
@@ -522,6 +582,8 @@ private struct DeskPage<Bar: View, Content: View>: View {
     let subtitle: String
     @Binding var search: String
     let isEmpty: Bool
+    /// Shown instead of "Nothing matches" when the page has no items at all.
+    var none: String? = nil
     @ViewBuilder let bar: Bar
     @ViewBuilder let content: Content
 
@@ -539,7 +601,9 @@ private struct DeskPage<Bar: View, Content: View>: View {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        if isEmpty {
+                        if isEmpty, let none {
+                            EmptyStateView(systemImage: "tray", title: "Nothing here yet", message: none)
+                        } else if isEmpty {
                             VStack(spacing: 6) {
                                 Text("Nothing matches").font(.system(size: 13, weight: .semibold))
                                 Text("Remove a filter or clear the search.").font(.system(size: 12)).foregroundStyle(Theme.ink2)
@@ -573,12 +637,26 @@ private struct DeskPage<Bar: View, Content: View>: View {
 }
 
 private struct DeskEmptyState: View {
+    /// What to say when the desk exists but this page has nothing (nil: the "no desk yet" setup hint).
+    var whenDesk: String? = nil
+    @ObservedObject private var desk = DeskStore.shared
+
     var body: some View {
+        if let whenDesk, desk.snapshot != nil {
+            EmptyStateView(systemImage: "tray", title: "Nothing here yet", message: whenDesk).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            setup
+        }
+    }
+
+    private var setup: some View {
         VStack(spacing: 8) {
             Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)
-            Text("No desk snapshot yet").font(.system(size: 13, weight: .semibold))
-            Text("Ask Claude to \"sync the desk to DevDeck\". It writes ~/.config/devdeck/cutoff-desk.json and these pages update on their own.")
+            Text("No desk yet").font(.system(size: 13, weight: .semibold))
+            Text("Sync fetches your Jira issues and GitHub PRs into ~/.config/devdeck/cutoff-desk.json. Set up Jira in Settings › Desk sync first. A Claude session with the desk skill can add the release calendar and collections.")
                 .font(.system(size: 12)).foregroundStyle(Theme.ink2).multilineTextAlignment(.center).frame(maxWidth: 380)
+            Button("Sync Now") { Task { await DeskSync.shared.sync() } }.buttonStyle(.dsPrimary).padding(.top, 4)
+                .disabled(DeskSync.shared.running)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -704,6 +782,7 @@ struct DeskReleasesView: View {
     @ObservedObject private var desk = DeskStore.shared
     @EnvironmentObject private var store: ActionStore
     @State private var search = ""
+    @State private var adding = false
 
     var body: some View {
         let now = Date()
@@ -723,6 +802,12 @@ struct DeskReleasesView: View {
             }
             .font(.system(size: 12))
         } content: {
+            if all.isEmpty {
+                EmptyStateView(systemImage: "calendar", title: "No releases yet",
+                               message: "Add your team's next release by hand, or let a Claude session with the desk skill bring the release calendar (README › Claude, optional).",
+                               actionTitle: "Add Release") { adding = true }
+                    .sheet(isPresented: $adding) { ReleaseEditSheet(editing: nil) }
+            }
             ForEach(upcoming) { r in ReleaseCard(release: r, search: search, now: now).contentShape(Rectangle())
                 .textSelection(.disabled)   // selectable text would swallow the row's click
                 .onTapGesture { store.selectedActionID = DeskNav.release(r.id) } }
@@ -813,7 +898,8 @@ struct DeskWorkView: View {
     var body: some View {
         let all = desk.work.sorted { ($0.status == "active" ? 0 : 1, $1.updatedAt ?? "") < ($1.status == "active" ? 0 : 1, $0.updatedAt ?? "") }
         let shown = FilterStore.apply(all, dims, FilterStore.decode(stored)).filter { matches(search, $0.title, $0.notes, ($0.tickets ?? []).joined(separator: " ")) }
-        DeskPage(title: "Work", subtitle: "\(all.filter { $0.status == "active" }.count) active", search: $search, isEmpty: shown.isEmpty) {
+        DeskPage(title: "Work", subtitle: "\(all.filter { $0.status == "active" }.count) active", search: $search, isEmpty: shown.isEmpty,
+                 none: all.isEmpty ? "Work items come from a Claude session with the desk skill (optional): ask it to track a feature across tickets." : nil) {
             DeskFilterBar(items: all, dims: dims, stored: $stored)
         } content: {
             ForEach(shown) { WorkCard(work: $0) }
@@ -959,7 +1045,7 @@ struct DeskTodosView: View {
             let keys = rows.filter { ids.contains($0.id) }.flatMap { $0.todo.tickets ?? [] }
             if !keys.isEmpty { Button("Copy Ticket Keys") { copy(keys.joined(separator: " ")) } }
         } empty: {
-            DeskEmptyState()
+            DeskEmptyState(whenDesk: "Todos come from a Claude session with the desk skill (optional): ask it to \"add a todo\".")
         }
         .navigationTitle("Todos")
         .help("Read-only here. To add, claim or finish a todo, use the desk or ask Claude.")
@@ -1095,7 +1181,7 @@ struct DeskBacklogView: View {
             Button("Open in Jira") { for k in keys { openURL(all.first { $0.key == k }?.url) } }
             Button("Copy Keys") { copy(keys.sorted().joined(separator: " ")) }
         } empty: {
-            DeskEmptyState()
+            DeskEmptyState(whenDesk: "No open Jira issues assigned to you outside a release. Sync Desk refreshes it.")
         }
         .navigationTitle("Backlog")
         .task { desk.start() }

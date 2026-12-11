@@ -197,6 +197,15 @@ To update later: `git pull && make install`, then quit and reopen DevDeck.
 
 Start the Org stack before app-v1 server. Without Redis, the server prints `ClusterAllFailedError: Failed to refresh slots cache` in a loop.
 
+### 9. Fill your desk (Jira and GitHub)
+
+The Desk and Bugs pages (Backlog, Bug pool, releases) read `~/.config/devdeck/cutoff-desk.json`. DevDeck fills it from your own Jira issues and GitHub PRs, read-only (see [Desk sync](#desk-sync)):
+
+1. **Jira** (after `hatch jira login`, step 6): open **DevDeck › Settings › Desk sync** and press **Fill from Hatch**. That copies your Jira site and email from `hatch jira whoami` (no token). Hatch keeps its token in its own Keychain item, which DevDeck doesn't read, so [create an API token](https://id.atlassian.com/manage-profile/security/api-tokens), paste it and press **Save**. It goes into DevDeck's own Keychain item. After each DevDeck rebuild macOS may ask once whether DevDeck may use it: choose **Always Allow**.
+2. **GitHub**: nothing to do if `gh auth status` shows you signed in (step 2). DevDeck uses your active `gh` account. Optionally set **GitHub owner** to your org so PRs in personal repos are left out.
+3. Press **Sync Desk** (tray icon) in the toolbar of any Desk page. It syncs again on every launch and every 15 min (Settings › Desk sync).
+4. **Releases**: press **Add Release** (calendar icon) on Releases and enter the name, merge cutoff and release day of your team's next release. Or let Claude bring the release calendar (see [Claude, optional](#claude-optional)).
+
 ---
 
 ## AWS keys for app-v1 server
@@ -518,7 +527,40 @@ Every list (Bug pool, My plate list, Backlog, Todos, My work, Workspaces, Done t
 
 Every list has a **Filter** menu that adds removable "field is value" pills (Difficulty, Type, Priority, Lane, Jira status, Fix state, Area, …), plus quick difficulty toggles with counts on Backlog and Bugs. Filters are remembered per page. Click a row to open the ticket in Jira.
 
-DevDeck can't reach the desk itself, so it reads a snapshot, `~/.config/devdeck/cutoff-desk.json`, and reloads it whenever the file changes. Without the file the pages explain how to get one. It is the source of truth for releases and tickets. DevDeck writes it only when you move a ticket to another release or set a bug's effort, area, setup or note; everything else changes through the desk (a Claude session).
+Everything on these pages comes from one file, `~/.config/devdeck/cutoff-desk.json`, which DevDeck reloads whenever it changes. It is the source of truth for releases and tickets. Two writers keep it current: DevDeck's own sync (below) and, optionally, Claude sessions with the desk skill. DevDeck also writes it when you move a ticket to another release, set a bug's effort, area, setup or note, or add a release by hand. Every write re-reads the file, changes only its own fields, keeps the 1-space JSON indent and unknown fields, and replaces the file atomically (`.tmp`, then rename); a sync that changes nothing doesn't write.
+
+#### Desk sync
+
+**Sync Desk** (tray icon in every Desk page's toolbar) fetches, read-only:
+
+- **Jira**: `assignee = currentUser() AND (statusCategory != Done OR updated >= -30d)` (editable in Settings) over the REST API with your email and API token, every page; plus the tickets in desk releases that this search doesn't return.
+- **GitHub**: your open PRs and those updated in the last 30 days, through `gh api graphql` (number, state, review decision, head and base branch). A PR belongs to every ticket key (`ABC-123`) in its title or head branch. Promotion PRs (base `release/…`) are skipped: they are the Claude-tracked release PRs.
+
+It runs on launch, every N minutes (Settings › Desk sync; 0 = only on launch and from the button) and from the button. The check / warning icon next to it shows when each source last synced and any error, with a hint for what to fix (missing token, `gh` not signed in, bad JQL). A failed fetch changes nothing in the file.
+
+**Who owns what in the desk file:**
+
+| Field | Written by |
+|---|---|
+| `backlog` membership: your open assigned issues that aren't in a release (done ones and ones no longer assigned drop out; an item's other fields, such as `notes`, stay while it's listed) | DevDeck (Jira) |
+| Per ticket in the backlog or a release: `jiraStatus`, `type`, `priority`, `labels`, `fixVersions`, `updated`, `url`, and `title` (Jira's summary, also on release tickets); `backlogAt` | DevDeck (Jira) |
+| `prs[]` entries it finds: `state` (`open` / `merged` / `declined`), `review` (`approved` / `changes_requested` / `review_required`), `url`; adds open or merged PRs that aren't listed; never removes one. A release ticket's `branch` when it has none | DevDeck (GitHub) |
+| Releases with `"source": "manual"` (Releases › Add Release; their dates are editable and an empty one can be deleted on its page) | You, in DevDeck |
+| Releases from the calendar, which tickets are in which release, `status`, `notes`, `squadLine`, `releasePrs`, `checks`, `work` (and collections), `todos` | Claude (optional) |
+| `testing` (effort, area, setup, fix note) and release moves | You, in DevDeck, or Claude |
+
+A manual release gets the id Claude's calendar sync uses (`release/07dec2026` → `r-07dec2026`), so when the calendar later brings the same release, Claude fills in that record instead of adding a second one.
+
+#### Claude, optional
+
+A Claude Code session with the desk skill adds what DevDeck can't fetch: the release calendar (from a Slack canvas), which tickets go into which release, release PRs and gates, work items, todos and **collections** (ranked lists of tickets, made on request). Install it once:
+
+```bash
+mkdir -p ~/.claude/skills && cp -R claude/skills/cutoff-desk ~/.claude/skills/
+cp claude/skills/cutoff-desk/config.example.json ~/.config/devdeck/desk-skill.json   # then fill in your values
+```
+
+Then ask Claude to "sync the desk" or "add a todo". The skill reads `~/.config/devdeck/desk-skill.json` for your Jira site, GitHub org and calendar canvas, so nothing personal lives in the skill. Without Claude every page still works; Collections and the calendar simply stay empty.
 
 ### Playwright actions
 
@@ -575,6 +617,9 @@ Sources/DevDeck/
   AreaPages.swift        Home pages (Today, Jobs), job strip, ⌘R page refresh
   PlateStore.swift       plate.json (local workflow per ticket), stage signals, following the desk, the bug pool
   DeskWriter.swift       format-preserving edits of cutoff-desk.json (release moves, testing fields)
+  DeskMerge.swift        what a sync may change in cutoff-desk.json (Jira, GitHub, manual releases)
+  DeskSync.swift         desk sync: Jira REST + gh fetches, Keychain token, schedule, toolbar, Settings section
+  ReleaseEditSheet.swift add a release by hand / change its dates
   BugsViews.swift        Bug pool, triage inspector, Add to plate, My plate board/list, Done this month
   PlateItemView.swift    one plate item and its sheets (Start working, release, drop/block, comment draft)
   ReleasePage.swift      per-release page
@@ -585,6 +630,7 @@ actions/                 one folder per action; _tmux/svc.sh and _aws/fetch-keys
 scripts/build-app.sh     .app bundling
 docs/hatch-ui.md         Hatch CLI inventory and UI design notes
 docs/verifying-changes.md  how to check a change (build, screenshots, fake actions)
+claude/skills/cutoff-desk  optional Claude Code skill that writes the desk file (calendar, todos, collections)
 CLAUDE.md                developer notes and rules (loaded by Claude Code)
 Brewfile                 tools for a new Mac
 ```

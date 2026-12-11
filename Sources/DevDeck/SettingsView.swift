@@ -25,6 +25,7 @@ struct SettingsView: View {
                     .buttonStyle(.link)
                 }
             }
+            DeskSyncSettingsSection()
             Section("Notifications") {
                 Toggle("Jobs finished or failed", isOn: notifier.$jobs)
                 Toggle("Cutoff in 3 h with plate items not merged yet", isOn: notifier.$cutoff)
@@ -43,6 +44,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: 460)
+        .frame(width: 560, height: 640)
     }
 }

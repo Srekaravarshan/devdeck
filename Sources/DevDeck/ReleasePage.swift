@@ -16,6 +16,8 @@ struct ReleasePageView: View {
     @EnvironmentObject private var hatch: HatchStore
 
     @State private var selection: Set<String> = []
+    @State private var editing: DeskRelease?
+    @State private var deleting = false
 
     var body: some View {
         if let r = desk.releases.first(where: { $0.id == id }) {
@@ -38,6 +40,7 @@ struct ReleasePageView: View {
             .background(Theme.page)
             .navigationTitle(r.name ?? r.id)
             .task(id: id) { await loadPipelines(tickets.map(\.key)) }
+            .sheet(item: $editing) { ReleaseEditSheet(editing: $0) }
         } else {
             EmptyStateView(systemImage: "flag.slash", title: "Release not found", message: "\(id) isn't in the desk snapshot any more.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -224,6 +227,15 @@ struct ReleasePageView: View {
                 fact("Tickets", "\(tickets)")
                 fact("On my plate", "\(plate)")
                 Spacer(minLength: 0)
+                if r.isManual {
+                    Text("Added in DevDeck").font(.dsSmall).foregroundStyle(Theme.ink3)
+                    Button("Edit Dates") { editing = r }.buttonStyle(.dsSecondary)
+                    Button("Delete") { deleting = true }.buttonStyle(.dsSecondary).disabled(tickets > 0)
+                        .tooltip(tickets > 0 ? "Move its tickets to another release first" : "Remove this release from the desk", disabled: tickets > 0)
+                        .confirmationDialog("Delete \(r.name ?? r.id)?", isPresented: $deleting) {
+                            Button("Delete Release", role: .destructive) { if desk.deleteRelease(r.id) { store.selectedActionID = DeskNav.releases } }
+                        }
+                }
             }
             if let n = r.notes, !n.isEmpty {
                 Text(n).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(2).help(n).textSelection(.enabled)
@@ -279,7 +291,9 @@ struct ReleaseRowModel: Identifiable {
         gateSort = -cs.filter { $0.ok != true }.count
         func union(_ f: (DeskReleaseTicket) -> [DeskPR]?) -> [DeskPR] {
             var out: [DeskPR] = []
-            for p in g.flatMap({ f($0) ?? [] }) where !out.contains(p) { out.append(p) }
+            // One PR listed on several tickets (with fields set by different writers) shows once.
+            func id(_ p: DeskPR) -> String { p.url ?? "\(p.repo ?? "")#\(p.num ?? "")" }
+            for p in g.flatMap({ f($0) ?? [] }) where !out.contains(where: { id($0) == id(p) }) { out.append(p) }
             return out
         }
         squadPRs = union(\.prs)

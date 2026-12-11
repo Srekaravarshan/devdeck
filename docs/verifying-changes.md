@@ -63,6 +63,22 @@ Other useful fakes:
 
 Delete the scratch folder and any leftover fake processes afterwards.
 
-## 4. Report
+## 4. Desk sync
+
+Never sync into the real desk file to test. `DEVDECK_SYNC_ONCE=1` syncs once into a test file and quits (it refuses without `DEVDECK_DESK_FILE` and `DEVDECK_PLATE_FILE`, since loading the desk also updates the plate). Jira can point at a local stub; GitHub uses your real `gh` read-only.
+
+```bash
+S=$(mktemp -d)
+# issues.json: a list of Jira REST issues ({key, fields:{summary,status:{name,statusCategory:{key}},issuetype:{name},
+# priority:{name},labels,fixVersions:[{name}],updated}}). A small python http.server answering
+# POST /rest/api/3/search/jql with {"issues":[…],"nextPageToken"|"isLast"} is enough; split it into two pages to test paging.
+DEVDECK_SYNC_ONCE=1 DEVDECK_DESK_FILE=$S/desk/cutoff-desk.json DEVDECK_PLATE_FILE=$S/plate.json \
+DEVDECK_JIRA_BASE=http://127.0.0.1:18765 DEVDECK_JIRA_EMAIL=test@example.com DEVDECK_JIRA_TOKEN=fake \
+  timeout 90 build/DevDeck.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep desk-sync
+```
+
+Check: a missing file is created; run it on a copy of a real desk and diff (only the fields in README › Desk sync change, `work`/`todos`/`testing` and release membership don't); a second run doesn't rewrite the file. Then screenshot `desk:backlog` and `desk:releases` with the same `DEVDECK_DESK_FILE`. `DeskMerge.swift` and `DeskWriter.swift` are Foundation-only, so merge rules can also be checked with `swiftc` and a small `main.swift`.
+
+## 5. Report
 
 Say what you saw in which screenshot, and what you couldn't check (the sidebar, real services, mutating Hatch flows). To relaunch someone's running DevDeck afterwards, follow CLAUDE.md: check it isn't running commands first.

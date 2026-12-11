@@ -198,6 +198,7 @@ final class ActionStore: ObservableObject {
                 self.envReady = true
                 self.actions.forEach { self.probe($0.id) }
                 Task { await self.hatch.preload() }   // read-only hatch calls so pages open with data
+                DeskSync.shared.start()   // needs the env for gh; syncs now, then on its interval
             }
         }
     }
