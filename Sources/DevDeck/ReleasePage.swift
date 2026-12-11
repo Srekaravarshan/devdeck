@@ -6,23 +6,24 @@ extension DeskNav {
     static func release(_ id: String) -> String { releasePrefix + id }
 }
 
-/// One release: countdown header, the gate per tracked ticket, and the plate's view of the same tickets
-/// (membership is the desk's; the plate adds stage and next step).
+/// One release: countdown header, how many tickets are merged into their squad line, and per ticket
+/// the Hatch pipeline (branch → release) with the gate checks (membership is the desk's).
 struct ReleasePageView: View {
     let id: String
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
     @EnvironmentObject private var store: ActionStore
+    @EnvironmentObject private var hatch: HatchStore
 
     var body: some View {
         if let r = desk.releases.first(where: { $0.id == id }) {
             let tickets = r.tickets ?? []
             let mine = plate.open.filter { plate.release(of: $0.key) == id }
             let unmerged = plate.unmerged(in: id)
-            let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     facts(r, tickets: tickets.count, plate: mine.count)   // the name is the window title and the sidebar row
+                    if !tickets.isEmpty { mergeSummary(tickets) }
                     if let c = r.cutoffDate, c > Date(), c.timeIntervalSinceNow < 3 * 3600, !unmerged.isEmpty {
                         ErrorBanner(message: "Cutoff in \(ReleaseHeader.countdown(to: c)) and \(unmerged.count) plate item\(unmerged.count == 1 ? " isn't" : "s aren't") merged yet.", level: .warning)
                     }
@@ -38,30 +39,13 @@ struct ReleasePageView: View {
                             .overlay(RoundedRectangle(cornerRadius: Radius.card).stroke(Theme.sep))
                         }
                     }
-
-                    VStack(alignment: .leading, spacing: Space.s) {
-                        Text("My plate · \(mine.count)").font(.dsSection).foregroundStyle(Theme.ink)
-                        if mine.isEmpty {
-                            Text("Nothing on your plate is in this release.").font(.dsSmall).foregroundStyle(Theme.ink2)
-                        }
-                        ForEach(mine) { e in
-                            Button { store.selectedActionID = AreaNav.item(e.key) } label: {
-                                HStack(spacing: 10) {
-                                    TicketLabel(key: e.key, title: pool[e.key]?.title).copyMenu(e.key)
-                                    Spacer()
-                                    PlateStagePill(stage: e.stage)
-                                }
-                                .frame(height: Metric.rowRich).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
                 }
                 .padding(Space.xl).frame(maxWidth: 1000, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Theme.page)
             .navigationTitle(r.name ?? r.id)
+            .task(id: id) { await loadPipelines(tickets.map(\.key)) }
         } else {
             EmptyStateView(systemImage: "flag.slash", title: "Release not found", message: "\(id) isn't in the desk snapshot any more.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -76,6 +60,16 @@ struct ReleasePageView: View {
                 if let b = t.branch, !b.isEmpty {
                     Label { Text(verbatim: b).copyMenu(b) } icon: { Image(systemName: "arrow.triangle.branch") }
                         .font(.dsMonoSmall).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+                if let p = pipeline(t.key) {
+                    HStack(spacing: Space.s) {
+                        PipelineView(pipeline: p).frame(width: 200)
+                        Text(verbatim: mergeLine(p)).font(.dsCaption)
+                            .foregroundStyle(p.states[HatchPipeline.Step.squad.rawValue] == .done ? Tag.green.ink : Theme.ink2).lineLimit(1)
+                    }
+                    .padding(.vertical, 2)
+                } else if hatch.ticket(t.key)?.loading == true {
+                    Text("Loading pipeline…").font(.dsCaption).foregroundStyle(Theme.ink3)
                 }
                 if let n = t.notes, !n.isEmpty { Text(n).font(.dsCaption).foregroundStyle(Theme.ink2).lineLimit(2) }
                 if !checks.isEmpty {
@@ -104,6 +98,47 @@ struct ReleasePageView: View {
         .contentShape(Rectangle())
         .textSelection(.disabled)   // selectable text would swallow the row's click
         .onTapGesture { store.selectedActionID = plate.isOnPlate(t.key) ? AreaNav.item(t.key) : HatchNav.ticket(t.key) }
+    }
+
+    /// The Hatch pipeline for a ticket, once its status has loaded.
+    private func pipeline(_ key: String) -> HatchPipeline? {
+        guard let e = hatch.ticket(key), e.status != nil else { return nil }
+        return HatchPipeline(e)
+    }
+
+    /// Where the ticket stands against its squad line, from the pipeline's squad and review steps.
+    private func mergeLine(_ p: HatchPipeline) -> String {
+        let squad = HatchPipeline.Step.squad.rawValue, review = HatchPipeline.Step.review.rawValue
+        if p.states[squad] == .done { return "Merged · " + p.details[squad] }
+        let reviewText = p.details[review].isEmpty ? "" : " · " + p.details[review]
+        return "To merge" + reviewText
+    }
+
+    /// "N of M merged into the squad line", with the tickets still to merge.
+    private func mergeSummary(_ tickets: [DeskReleaseTicket]) -> some View {
+        let squad = HatchPipeline.Step.squad.rawValue
+        let loaded = tickets.compactMap { t in pipeline(t.key).map { (t, $0) } }
+        let toMerge = loaded.filter { $0.1.states[squad] != .done }
+        let merged = loaded.count - toMerge.count
+        return VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.s) {
+                TagPill(text: "\(merged) of \(tickets.count) merged", tag: merged == tickets.count ? .green : .orange, systemImage: "arrow.triangle.merge")
+                if loaded.count < tickets.count {
+                    Text("\(tickets.count - loaded.count) still loading from Hatch").font(.dsCaption).foregroundStyle(Theme.ink3)
+                }
+            }
+            if !toMerge.isEmpty {
+                Text("To merge: " + toMerge.map { ticketTitle($0.0.key) }.joined(separator: " · "))
+                    .font(.dsSmall).foregroundStyle(Theme.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// Ask Hatch for each ticket's status (skips ones fetched recently).
+    private func loadPipelines(_ keys: [String]) async {
+        for key in keys {
+            if hatch.ticket(key) == nil { hatch.addTicket(key) } else { await hatch.loadTicket(key) }
+        }
     }
 
     /// Countdown, dates and counts for the selected release; the name itself lives in the sidebar and title bar.
