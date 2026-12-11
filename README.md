@@ -494,11 +494,11 @@ Ticket keys, branch names, SHAs, release names and error codes can be selected, 
 
 The Desk area of the sidebar shows a personal Cutoff Desk (a release/work tracker kept outside this repo):
 
-- **Releases**: upcoming release branches with a countdown to each merge cutoff, and the tickets in each with their PRs, Jira status and release-gate checks (hover for the list). Click a release (or pick it in the sidebar) for its own page: gate per ticket and the stage of each on your plate.
+- **Releases**: upcoming release branches with a countdown to each merge cutoff, and the tickets in each with their PRs, Jira status and release-gate checks (hover for the list). Click a release (or pick it in the sidebar) for its own page: cutoff, how many tickets are merged into their squad line, then a table with one row per fix (tickets fixed in one PR share a row): ticket titles, a Jira ↗ link and status per ticket, the stage (pipeline and "Merged · line" / "To merge · …"), the Squad PR (the ticket PR into the line, muted once merged), the Release PR (squad line → release branch, from the desk's `releasePrs`; "Not opened" once squad-merged), the gate checks (n/m, hover for each) and notes. Sort by ticket, stage, Jira or gate (failing first); double-click opens the ticket; right-click opens Jira, the squad PR or the release PR, or copies keys or the branch.
 - **Work**: work items with their notes, tickets (Jira status, fix state, test effort) and todos. Lists over 8 tickets start collapsed.
 - **Todos**: grouped by work item; filter by status, owner, work item.
 
-Every list (Bug pool, My plate list, Backlog, Todos, My work, Workspaces, Done this month) is the same table: search on the right of the filter bar, click a header to sort (up to 3 keys, numbered; kept between launches; Reset returns to the default), double-click or Return opens a row, right-click for actions, and a count and sort summary along the bottom.
+Every list (Bug pool, My plate list, Backlog, Todos, My work, Workspaces, Done this month, a release's tickets) is the same table: search on the right of the filter bar, click a header to sort (up to 3 keys, numbered; kept between launches; Reset returns to the default), double-click or Return opens a row, right-click for actions, and a count and sort summary along the bottom.
 - **Backlog**: open Jira tickets in lanes (In progress, Review & QA, To do, Waiting / deferred).
 
 Every list has a **Filter** menu that adds removable "field is value" pills (Difficulty, Type, Priority, Lane, Jira status, Fix state, Area, …), plus quick difficulty toggles with counts on Backlog and Bugs. Filters are remembered per page. Click a row to open the ticket in Jira.

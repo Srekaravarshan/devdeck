@@ -645,7 +645,7 @@ private struct PRChip: View {
     }
 }
 
-private func repoAbbrev(_ r: String?) -> String {
+func repoAbbrev(_ r: String?) -> String {
     switch r {
     case "surveysparrow": "ss"
     case "ss-eui-frontend": "ssf"

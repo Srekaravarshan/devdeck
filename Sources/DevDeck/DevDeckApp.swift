@@ -52,6 +52,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
             let delay = Double(ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_DELAY"] ?? "") ?? 6
+            // DEVDECK_SNAPSHOT_SIZE=1440x900 resizes the main window first, to check layouts at a given width.
+            if let size = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_SIZE"]?.split(separator: "x").compactMap({ Double($0) }), size.count == 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    for w in NSApp.windows where w.frame.width > 300 && w.contentView != nil {
+                        w.setFrame(NSRect(origin: w.frame.origin, size: NSSize(width: size[0], height: size[1])), display: true)
+                    }
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { Self.snapshot(to: path) }
         }
     }
