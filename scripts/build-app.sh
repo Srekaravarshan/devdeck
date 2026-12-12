@@ -28,7 +28,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 IDENTITY="${DEVDECK_SIGN_IDENTITY:-DevDeck Local}"
-if security find-identity -v -p codesigning | grep -qF "\"$IDENTITY\""; then
+if security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then
   codesign --force --sign "$IDENTITY" "$APP"
 else
   echo "No \"$IDENTITY\" signing certificate: signing ad hoc (macOS will ask for permissions again)."
