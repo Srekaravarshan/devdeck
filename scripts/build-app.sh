@@ -1,5 +1,8 @@
 #!/bin/zsh
-# Builds build/DevDeck.app (release, ad-hoc signed). Usage: scripts/build-app.sh [--install]
+# Builds build/DevDeck.app (release). Usage: scripts/build-app.sh [--install]
+# Signing: uses the code-signing certificate named $DEVDECK_SIGN_IDENTITY (default "DevDeck Local") when it's in
+# your keychain, so every build keeps one identity and macOS keeps its Documents and Keychain permissions.
+# Without it the app is signed ad hoc, and macOS asks for those again after every install (README › Signing).
 set -euo pipefail
 cd "${0:A:h}/.."
 swift build -c release
@@ -24,7 +27,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+IDENTITY="${DEVDECK_SIGN_IDENTITY:-DevDeck Local}"
+if security find-identity -v -p codesigning | grep -qF "\"$IDENTITY\""; then
+  codesign --force --sign "$IDENTITY" "$APP"
+else
+  echo "No \"$IDENTITY\" signing certificate: signing ad hoc (macOS will ask for permissions again)."
+  codesign --force --sign - "$APP"
+fi
 # Keep the build copy out of Spotlight, Launchpad and Open With, so only /Applications/DevDeck.app shows up.
 # Opening build/DevDeck.app by hand registers it again; the next build unregisters it.
 touch build/.metadata_never_index

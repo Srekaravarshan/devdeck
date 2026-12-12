@@ -291,6 +291,17 @@ Services run in tmux, so they keep running when you quit DevDeck. Reopen it and 
 
 Logs live in `~/.cache/devdeck/logs/<window>.log` and are cleared each time their service starts.
 
+### Signing (stop the permission prompts after each install)
+
+macOS ties its Documents and Keychain permissions to the app's code signature. An ad-hoc signed build gets a new identity every time, so macOS asks again after each `make install`. Sign every build with one local certificate instead:
+
+1. Open **Keychain Access › Keychain Access menu › Certificate Assistant › Create a Certificate…**
+2. Name it `DevDeck Local`, Identity Type **Self-Signed Root**, Certificate Type **Code Signing**, then **Create**.
+3. Run `make install`. The build script signs with `DevDeck Local` when it finds it (another name: set `DEVDECK_SIGN_IDENTITY`).
+4. Allow Documents once, and click **Always Allow** on the Keychain prompt once. Later builds keep the same identity, so the prompts don't come back.
+
+The first time `codesign` uses the certificate, macOS asks to let it use the key: click **Always Allow**.
+
 ---
 
 ## Reference
