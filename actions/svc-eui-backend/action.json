@@ -10,6 +10,8 @@
     { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
     { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop eui-be" },
     { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    { "id": "start-debug", "title": "Start with debugger (inspector :5555)", "more": true, "icon": "ant.fill", "starts": true, "follow": true, "run": "SVC_DEBUG=1 \"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"" },
+    { "id": "restart-debug", "title": "Restart with debugger (inspector :5555)", "more": true, "icon": "ant", "starts": true, "follow": true, "run": "SVC_DEBUG=1 \"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
     {"id": "install", "title": "Install deps (npm install)", "more": true, "icon": "arrow.down.to.line", "run": "cd \"$EUI_BE_DIR\" && npm install", "interactiveShell": true},
     { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs eui-be", "follow": true },
     { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty eui-be" }

@@ -16,6 +16,7 @@
 #   svc.sh set-env <service-dir>              save pasted exports ($DEVDECK_INPUT_FILE or stdin) to SVC_ENV_FILE
 #   svc.sh restart <service-dir>              stop + start (re-sources SVC_ENV_FILE), then follow
 #   Optional in service.env: SVC_ENV_FILE=file of `export K=V` lines, sourced into the window's shell on every start.
+#   Optional in service.env: SVC_DEBUG_CMD=the command to run instead when SVC_DEBUG=1 (debug start/restart).
 set -uo pipefail
 
 SESSION="${SVC_SESSION:-ss}"
@@ -110,9 +111,14 @@ follow() {
 }
 
 load_service() {   # sets name dir cmd envfile from <service-dir>/service.env
-  local SVC_NAME SVC_DIR SVC_CMD SVC_ENV_FILE=""
+  local SVC_NAME SVC_DIR SVC_CMD SVC_DEBUG_CMD="" SVC_ENV_FILE=""
   source "$1/service.env" || { echo "Missing $1/service.env" >&2; exit 1; }
   name=$SVC_NAME; dir=${~SVC_DIR}; cmd=$SVC_CMD; envfile=${~SVC_ENV_FILE}
+  # SVC_DEBUG=1 (the debug start/restart commands) runs SVC_DEBUG_CMD instead.
+  if [[ "${SVC_DEBUG:-}" == 1 ]]; then
+    [[ -n "$SVC_DEBUG_CMD" ]] || { echo "$name has no SVC_DEBUG_CMD in service.env" >&2; exit 1; }
+    cmd=$SVC_DEBUG_CMD
+  fi
 }
 
 # Parse pasted `export KEY=value` / `KEY=value` lines (quotes optional) into a 0600 env file.
