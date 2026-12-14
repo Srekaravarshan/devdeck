@@ -33,41 +33,26 @@ enum DeskSyncSettings {
     }
 }
 
-/// DevDeck's own Keychain item for the Jira API token (Hatch's item belongs to Hatch; DevDeck never reads it).
+/// DevDeck's own Jira API token, in `~/.config/devdeck/secrets/jira-api-token` (Hatch's token belongs to Hatch;
+/// DevDeck never reads it). Older builds kept it in the Keychain; the first read moves it into the file.
 enum JiraToken {
-    private static let service = "local.devdeck.jira-api-token"
+    private static let service = "local.devdeck.jira-api-token", file = "jira-api-token"
 
     static func read(account: String) -> String? {
         if let t = ProcessInfo.processInfo.environment["DEVDECK_JIRA_TOKEN"] { return t }
-        // Snapshot runs never touch the Keychain (a prompt would block the shot).
-        guard ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] == nil else { return nil }
-        var out: CFTypeRef?
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        return SecretFile.readMigrating(file, service: service, account: account)
     }
 
     static func exists(account: String) -> Bool {
-        guard ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] == nil else { return false }
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecUseAuthenticationUI as String: kSecUseAuthenticationUISkip]
-        let s = SecItemCopyMatching(q as CFDictionary, nil)
-        return s == errSecSuccess || s == errSecInteractionNotAllowed
+        SecretFile.existsMigrating(file, service: service, account: account)
     }
 
     @discardableResult
-    static func save(_ token: String, account: String) -> Bool {
-        delete(account: account)
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecAttrLabel as String: "DevDeck Jira API token",
-                                kSecValueData as String: Data(token.utf8)]
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-    }
+    static func save(_ token: String, account: String) -> Bool { SecretFile.write(token, name: file) }
 
     static func delete(account: String) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
+        SecretFile.delete(file)
+        LegacyKeychain.delete(service: service, account: account)
     }
 }
 
@@ -459,10 +444,10 @@ struct DeskSyncSettingsSection: View {
             TextField("Jira site", text: $site, prompt: Text("https://your-site.atlassian.net"))
             TextField("Jira email", text: $email, prompt: Text("you@company.com"))
             HStack {
-                SecureField("API token", text: $token, prompt: Text(hasToken ? "Saved in Keychain" : "Paste a token"))
+                SecureField("API token", text: $token, prompt: Text(hasToken ? "Saved" : "Paste a token"))
                 Button("Save") {
                     hasToken = JiraToken.save(token, account: email)
-                    note = hasToken ? "Token saved in DevDeck's Keychain item. Syncing now." : "Couldn't save to the Keychain."
+                    note = hasToken ? "Token saved in ~/.config/devdeck/secrets. Syncing now." : "Couldn't save the token file."
                     token = ""
                     // Sync now, so an earlier "No Jira API token" error doesn't stay up until the next scheduled sync.
                     if hasToken { DeskSync.shared.reschedule() }

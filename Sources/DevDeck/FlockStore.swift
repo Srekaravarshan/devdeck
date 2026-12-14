@@ -5,33 +5,22 @@ import SwiftUI
 // Flock review state per ticket PR, read from Flock's MCP server (Streamable HTTP, JSON-RPC).
 // Read-only: DevDeck only calls `list_reviews` and `get_review_status`; it never submits or rechecks.
 
-/// DevDeck's own Keychain item for the Flock API key (`flk_…`, Flock Settings › API keys).
+/// DevDeck's own Flock API key (`flk_…`, Flock Settings › API keys), in `~/.config/devdeck/secrets/flock-api-key`.
+/// Older builds kept it in the Keychain; the first read moves it into the file.
 enum FlockKey {
-    private static let service = "local.devdeck.flock-api-key", account = "flock"
+    private static let service = "local.devdeck.flock-api-key", account = "flock", file = "flock-api-key"
 
     static func read() -> String? {
         if let k = ProcessInfo.processInfo.environment["DEVDECK_FLOCK_KEY"] { return k.isEmpty ? nil : k }
-        // Snapshot runs never touch the Keychain (a prompt would block the shot).
-        guard ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] == nil else { return nil }
-        var out: CFTypeRef?
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        return SecretFile.readMigrating(file, service: service, account: account)
     }
 
     @discardableResult
-    static func save(_ key: String) -> Bool {
-        delete()
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecAttrLabel as String: "DevDeck Flock API key",
-                                kSecValueData as String: Data(key.utf8)]
-        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-    }
+    static func save(_ key: String) -> Bool { SecretFile.write(key, name: file) }
 
     static func delete() {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
+        SecretFile.delete(file)
+        LegacyKeychain.delete(service: service, account: account)
     }
 }
 
@@ -233,9 +222,9 @@ struct FlockSettingsSection: View {
     var body: some View {
         Section("Flock") {
             HStack {
-                SecureField("API key", text: $key, prompt: Text(flock.hasKey ? "Saved in Keychain" : "flk_…"))
+                SecureField("API key", text: $key, prompt: Text(flock.hasKey ? "Saved" : "flk_…"))
                 Button("Save") {
-                    note = FlockKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) ? "Saved. The Flock column refreshes now." : "Couldn't save to the Keychain."
+                    note = FlockKey.save(key.trimmingCharacters(in: .whitespacesAndNewlines)) ? "Saved. The Flock column refreshes now." : "Couldn't save the key file."
                     key = ""
                     flock.keyChanged()
                 }

@@ -201,7 +201,7 @@ Start the Org stack before app-v1 server. Without Redis, the server prints `Clus
 
 The Desk and Bugs pages (Backlog, Bug pool, releases) read `~/.config/devdeck/cutoff-desk.json`. DevDeck fills it from your own Jira issues and GitHub PRs, read-only (see [Desk sync](#desk-sync)):
 
-1. **Jira** (after `hatch jira login`, step 6): open **DevDeck › Settings › Desk sync** and press **Fill from Hatch**. That copies your Jira site and email from `hatch jira whoami` (no token). Hatch keeps its token in its own Keychain item, which DevDeck doesn't read, so [create an API token](https://id.atlassian.com/manage-profile/security/api-tokens), paste it and press **Save**. It goes into DevDeck's own Keychain item. After each DevDeck rebuild macOS may ask once whether DevDeck may use it: choose **Always Allow**.
+1. **Jira** (after `hatch jira login`, step 6): open **DevDeck › Settings › Desk sync** and press **Fill from Hatch**. That copies your Jira site and email from `hatch jira whoami` (no token). Hatch keeps its token in its own Keychain item, which DevDeck doesn't read, so [create an API token](https://id.atlassian.com/manage-profile/security/api-tokens), paste it and press **Save**. It goes into `~/.config/devdeck/secrets/jira-api-token` (folder 0700, file 0600), so there is no Keychain prompt. Builds that kept it in the Keychain move it into the file on first use (one last prompt).
 2. **GitHub**: nothing to do if `gh auth status` shows you signed in (step 2). DevDeck uses your active `gh` account. Optionally set **GitHub owner** to your org so PRs in personal repos are left out.
 3. Press **Sync Desk** (tray icon) in the toolbar of any Desk page. It syncs again on every launch and every 15 min (Settings › Desk sync).
 4. **Releases**: press **Add Release** (calendar icon) on Releases and enter the name, merge cutoff and release day of your team's next release. Or let Claude bring the release calendar (see [Claude, optional](#claude-optional)).
@@ -629,7 +629,7 @@ Sources/DevDeck/
   PlateStore.swift       plate.json (local workflow per ticket), stage signals, following the desk, the bug pool
   DeskWriter.swift       format-preserving edits of cutoff-desk.json (release moves, testing fields)
   DeskMerge.swift        what a sync may change in cutoff-desk.json (Jira, GitHub, manual releases)
-  DeskSync.swift         desk sync: Jira REST + gh fetches, Keychain token, schedule, toolbar, Settings section
+  DeskSync.swift         desk sync: Jira REST + gh fetches, token file, schedule, toolbar, Settings section
   ReleaseEditSheet.swift add a release by hand / change its dates
   BugsViews.swift        Bug pool, triage inspector, Add to plate, My plate board/list, Done this month
   PlateItemView.swift    one plate item and its sheets (Start working, release, drop/block, comment draft)
@@ -664,5 +664,5 @@ Settings (⌘,) › Appearance: **Theme** is a grid of 11 colour themes (Default
 
 ## Flock column
 
-Every ticket table has a **Flock** column with the latest Flock review of the ticket's PRs (worst PR wins): Clean, *N* open (red when any is high), Reviewing, Re-verifying, Re-verify, Failed or Not reviewed; the tooltip has the high / medium / low counts. DevDeck reads it from Flock's MCP server (`list_reviews`, `get_review_status`; read-only, refreshed every 5 minutes) with the API key saved in Settings › Flock (DevDeck's own Keychain item). Without a key it falls back to what `hatch status` reports. Debug: `DEVDECK_FLOCK_KEY` supplies the key for a run.
+Every ticket table has a **Flock** column with the latest Flock review of the ticket's PRs (worst PR wins): Clean, *N* open (red when any is high), Reviewing, Re-verifying, Re-verify, Failed or Not reviewed; the tooltip has the high / medium / low counts. DevDeck reads it from Flock's MCP server (`list_reviews`, `get_review_status`; read-only, refreshed every 5 minutes) with the API key saved in Settings › Flock (kept in `~/.config/devdeck/secrets/flock-api-key`). Without a key it falls back to what `hatch status` reports. Debug: `DEVDECK_FLOCK_KEY` supplies the key for a run.
 
