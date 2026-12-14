@@ -2,7 +2,7 @@ ACTIONS_LINK := $(HOME)/.config/devdeck/actions
 
 .PHONY: run app install link
 
-# Dev run (inherits your terminal env; use `make app && open build/DevDeck.app` to test the real launchd env).
+# Dev run (inherits your terminal env; use `make app && open build/DevDeckBuild.app` to test the real launchd env).
 run: link
 	swift run DevDeck
 

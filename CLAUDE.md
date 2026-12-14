@@ -6,7 +6,7 @@ DevDeck is a native macOS (14+) SwiftUI app that runs the SurveySparrow dev stac
 
 ```bash
 swift build                   # fast compile check (debug); fix all errors and new warnings
-scripts/build-app.sh          # release build → build/DevDeck.app (ad-hoc signed)
+scripts/build-app.sh          # release build → build/DevDeckBuild.app (ad-hoc signed)
 make install                  # build + copy to /Applications + link ~/.config/devdeck/actions → ./actions
 make run                      # swift run with your terminal's env (not the launchd env the real app gets)
 ```
@@ -21,7 +21,7 @@ The app can render its own window to a PNG. Run the built binary directly (not `
 
 ```bash
 DEVDECK_SNAPSHOT=/tmp/shot.png DEVDECK_SNAPSHOT_SELECT=<sidebar id> DEVDECK_SNAPSHOT_DELAY=8 \
-  timeout 20 build/DevDeck.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep 'snapshot: \['
+  timeout 20 build/DevDeckBuild.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep 'snapshot: \['
 ```
 
 - The stderr line `snapshot: ["<window title> WxH …"` names the captured page. If the first entry is `Item-0 35x33` and no PNG appears, the main window didn't open: you forgot `-ApplePersistenceIgnoreState YES` (the app restores the user's closed window state).
@@ -39,7 +39,7 @@ Only when asked or clearly expected after a build, and never while it's running 
 
 ```bash
 P=$(pgrep -x DevDeck); pgrep -P $P -lf | grep -v 'status\|summary\|tail '   # anything left = busy, don't quit
-osascript -e 'quit app id "local.devdeck"'; sleep 2; open build/DevDeck.app       # retry open once on error -600
+osascript -e 'quit app id "local.devdeck"'; sleep 2; open build/DevDeckBuild.app       # retry open once on error -600
 ```
 
 Dev services live in tmux, so quitting DevDeck doesn't stop them; running Hatch jobs and one-off commands (install, migrate, deploy) would be killed.

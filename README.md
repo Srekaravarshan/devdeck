@@ -175,7 +175,7 @@ DevDeck's **Hatch › Account** page shows which of these are signed in and open
 
 ```bash
 cd ~/Documents/personal/devdeck
-make install        # builds build/DevDeck.app and copies it to /Applications
+make install        # builds build/DevDeckBuild.app ("DevDeck Build") and installs it as /Applications/DevDeck.app
 open /Applications/DevDeck.app
 ```
 
@@ -324,7 +324,7 @@ Swift + SwiftUI with SwiftPM and no dependencies. Electron or Tauri would also w
 
 ```bash
 make run          # dev: swift run (inherits your terminal env)
-make app          # build/DevDeck.app
+make app          # build/DevDeckBuild.app
 make install      # build and copy to /Applications
 ```
 
@@ -657,3 +657,7 @@ Brewfile                 tools for a new Mac
 ## App icon
 
 A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To change it, edit the script, then run `swift scripts/make-icon.swift Resources/AppIcon.png` and rebuild `Resources/AppIcon.icns` with `sips` + `iconutil` (see the script header).
+
+## Appearance
+
+Settings (⌘,) › Appearance: **Colours** switches between Default and Dusk (cream paper, forest-green accents, the app icon's peach and rose), and **Mode** forces Light or Dark or follows the system. Both apply at once. Debug: `DEVDECK_SNAPSHOT_COLORS=dusk` renders a screenshot in Dusk without changing the saved setting.

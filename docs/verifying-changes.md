@@ -14,7 +14,7 @@ scripts/build-app.sh 2>&1 | grep -E "error|Built"
 ```bash
 S=$(mktemp -d)
 DEVDECK_SNAPSHOT=$S/shot.png DEVDECK_SNAPSHOT_SELECT=__overview DEVDECK_SNAPSHOT_DELAY=6 \
-  timeout 15 build/DevDeck.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep -o 'snapshot: \["[^ ]*'
+  timeout 15 build/DevDeckBuild.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep -o 'snapshot: \["[^ ]*'
 ```
 
 Open `$S/shot.png`. To look at a region: `sips -c <height> <width> --cropOffset <y> <x> in.png --out out.png`.
@@ -42,7 +42,7 @@ for d in 6 16; do   # mid-start ("Starting…" + spinner), then settled ("Runnin
   rm -f $F
   DEVDECK_ACTIONS_DIR=$A DEVDECK_SNAPSHOT=$S/fake_$d.png DEVDECK_SNAPSHOT_SELECT=fake \
   DEVDECK_SNAPSHOT_RUN=fake/start DEVDECK_SNAPSHOT_DELAY=$d \
-    timeout $((d+8)) build/DevDeck.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep -o 'snapshot: \["[^ ]*'
+    timeout $((d+8)) build/DevDeckBuild.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep -o 'snapshot: \["[^ ]*'
   pkill -f "touch $F"
 done
 ```
@@ -74,7 +74,7 @@ S=$(mktemp -d)
 # POST /rest/api/3/search/jql with {"issues":[…],"nextPageToken"|"isLast"} is enough; split it into two pages to test paging.
 DEVDECK_SYNC_ONCE=1 DEVDECK_DESK_FILE=$S/desk/cutoff-desk.json DEVDECK_PLATE_FILE=$S/plate.json \
 DEVDECK_JIRA_BASE=http://127.0.0.1:18765 DEVDECK_JIRA_EMAIL=test@example.com DEVDECK_JIRA_TOKEN=fake \
-  timeout 90 build/DevDeck.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep desk-sync
+  timeout 90 build/DevDeckBuild.app/Contents/MacOS/DevDeck -ApplePersistenceIgnoreState YES 2>&1 | grep desk-sync
 ```
 
 Check: a missing file is created; run it on a copy of a real desk and diff (only the fields in README › Desk sync change, `work`/`todos`/`testing` and release membership don't); a second run doesn't rewrite the file. Then screenshot `desk:backlog` and `desk:releases` with the same `DEVDECK_DESK_FILE`. `DeskMerge.swift` and `DeskWriter.swift` are Foundation-only, so merge rules can also be checked with `swiftc` and a small `main.swift`.

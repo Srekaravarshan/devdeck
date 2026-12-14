@@ -12,6 +12,7 @@ struct DevDeckApp: App {
                 .environmentObject(store)
                 .environmentObject(store.hatch)
                 .frame(minWidth: 820, minHeight: 480)
+                .paletteRoot()
                 .onAppear { appDelegate.store = store }
         }
         .commands {
@@ -25,10 +26,10 @@ struct DevDeckApp: App {
             }
         }
 
-        Settings { SettingsView() }
+        Settings { SettingsView().paletteRoot() }
 
         MenuBarExtra {
-            MenuBarPanel().environmentObject(store)
+            MenuBarPanel().environmentObject(store).paletteRoot()
         } label: {
             Image(systemName: store.anyRunning ? "server.rack" : "server.rack")
                 .task { appDelegate.store = store; store.bootstrapOnce(); DeskStore.shared.start(); PlateStore.shared.start() }
@@ -41,10 +42,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var store: ActionStore?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Needed when run unbundled via `swift run`; harmless inside the .app.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        if let path = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"] {
+        let snapshotPath = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT"]
+        if snapshotPath == nil {
+            // Needed when run unbundled via `swift run`; harmless inside the .app.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            // Snapshot runs stay in the background: no Dock icon, no focus, and invisible windows
+            // (cacheDisplay renders the views whatever the window's alpha).
+            NSApp.setActivationPolicy(.accessory)
+            for t in stride(from: 0.0, through: 3.0, by: 0.1) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                    for w in NSApp.windows {
+                        w.alphaValue = 0
+                        w.ignoresMouseEvents = true
+                        if w.isKeyWindow || w.isMainWindow { w.orderBack(nil) }
+                    }
+                }
+            }
+        }
+        if let path = snapshotPath {
             // DEVDECK_SNAPSHOT_APPEARANCE=light|dark forces the look for the shot.
             switch ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_APPEARANCE"] {
             case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -65,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Debug: render the app's own windows to PNG (no Screen Recording permission needed).
-    /// `open -n --env DEVDECK_SNAPSHOT=/path/shot.png build/DevDeck.app`
+    /// `open -n --env DEVDECK_SNAPSHOT=/path/shot.png build/DevDeckBuild.app`
     private static func snapshot(to path: String) {
         let windows = NSApp.windows.filter { $0.frame.width > 300 && $0.contentView != nil }
         FileHandle.standardError.write("snapshot: \(NSApp.windows.map { "\($0.title) \(Int($0.frame.width))x\(Int($0.frame.height)) visible=\($0.isVisible)" })\n".data(using: .utf8)!)
