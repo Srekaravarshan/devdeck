@@ -226,6 +226,12 @@ private struct AreaList: View {
         SubHeading(title: "Releases")
         if soon.isEmpty { Text("No upcoming releases").font(.dsSmall).foregroundStyle(Theme.ink3).padding(.horizontal, 14).frame(height: 24) }
         ForEach(soon) { r in releaseRow(r) }
+        // Recent past releases stay one click away, to close out their tickets after the cutoff.
+        let recentPast = past.filter { ($0.cutoffDate ?? .distantPast) > Date().addingTimeInterval(-30 * 86_400) }.prefix(3)
+        if !recentPast.isEmpty {
+            Text("Past").font(.dsCaption).foregroundStyle(Theme.ink3).padding(.horizontal, 14).padding(.top, 4)
+            ForEach(Array(recentPast)) { r in releaseRow(r) }
+        }
         if !later.isEmpty || !past.isEmpty {
             AreaRow(id: DeskNav.releases, title: "All releases", icon: "list.bullet") { count(later.count + past.count) }
         }
