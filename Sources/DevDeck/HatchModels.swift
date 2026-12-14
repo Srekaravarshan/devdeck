@@ -125,9 +125,10 @@ struct PullRequest: Decodable, Identifiable {
         struct Counts: Decodable { var high: Int?; var medium: Int?; var low: Int? }
     }
 
-    /// Flock reviewed an older commit than the PR's head: fixes pushed since need a re-verify.
+    /// Flock reviewed an older commit than the PR's head: fixes pushed since need a re-verify. Not when
+    /// Flock says its verification is current (a re-verify covered the new commits).
     var flockBehindHead: Bool {
-        guard let r = flock?.reviewed_sha, let h = head_sha, !r.isEmpty, !h.isEmpty else { return false }
+        guard flock?.verification_state != "current", let r = flock?.reviewed_sha, let h = head_sha, !r.isEmpty, !h.isEmpty else { return false }
         return r != h
     }
 }

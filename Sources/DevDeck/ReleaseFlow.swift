@@ -104,18 +104,47 @@ extension HatchPipeline {
             p.states[Q] = .done
             p.details[Q] = line
         }
+        // A follow-up PR still open into the line: the ticket is only partly on it.
+        var openIntoLine: [PullRequest] = []
+        for k in keys {
+            let branches: [TicketStatus.Branch] = hatch.ticket(k)?.status?.currentBranches ?? []
+            for b in branches {
+                for pr in b.pull_requests ?? [] where pr.state == "open" && pr.base != nil && pr.base == ctx.line { openIntoLine.append(pr) }
+            }
+        }
         let squadDone = p.states[Q] == .done
         if squadDone, let line = ctx.line {
             let sha = (hatch.squadStatus[line]?.repositories ?? []).flatMap { $0.merges ?? [] }
                 .first { keys.contains($0.ticket ?? "") && $0.outcome == "merged" }?.sha
             p.details[Q] = line + (sha.map { " · " + $0.prefix(7) } ?? "")
             if p.states[R] != .done { p.states[R] = .done; p.details[R] = "Passed (squad-merged)" }
+            if !openIntoLine.isEmpty {
+                p.states[Q] = .current
+                let nums: [String] = openIntoLine.compactMap { (pr: PullRequest) -> String? in pr.number.map { "#\($0)" } }
+                p.details[Q] = nums.joined(separator: ", ") + " still open into " + line
+            }
         } else if p.states[R] != .blocked {
             // Review: the gates squad-merge checks, as the desk records them (CI, approval, Hawk, docs, cases).
             let failing = tickets.flatMap { $0.checks ?? [] }.filter { $0.ok != true }.compactMap(\.label)
             if !failing.isEmpty, p.states[R] == .done || p.states[R] == .current {
                 p.states[R] = .current
                 p.details[R] = "Missing: " + Array(NSOrderedSet(array: failing)).compactMap { $0 as? String }.joined(separator: ", ")
+            }
+        }
+        // Flock is clean but GitHub still wants a code-owner approval (the desk's `review`, set by desk sync).
+        if !squadDone, p.states[R] == .done {
+            // One PR fixing several tickets is listed on each of them; it's approved if any copy says so.
+            let open = tickets.flatMap { $0.prs ?? [] }.filter { $0.state == "open" }
+            let prID: (DeskPR) -> String = { "\($0.repo ?? "")#\($0.num ?? "")" }
+            let approved = Set(open.filter { $0.review == "approved" }.map(prID))
+            let waiting = Set(open.map(prID)).subtracting(approved)
+            if !waiting.isEmpty {
+                p.states[R] = .current
+                p.details[R] = "Flock clean · needs approval: " + waiting.sorted().map { "#" + ($0.split(separator: "#").last.map(String.init) ?? $0) }.joined(separator: ", ")
+                p.next = "Get code-owner approval"
+            } else if tickets.contains(where: { !($0.prs ?? []).isEmpty }) {
+                p.details[R] = "Flock clean · approved"
+                p.next = "Squad-merge"
             }
         }
         if squadDone, [.todo, .current].contains(p.states[ST]) {
@@ -160,8 +189,9 @@ extension HatchPipeline {
 
         // The desk's verdict when a Claude session recorded one, else Flock's own review of the release PR.
         let flock = FlockStore.shared
-        let live = ctx.releasePRs.filter { $0.flock == nil }.compactMap(FlockStore.ref).compactMap { flock.verdict($0) }
-        let verdicts = ctx.releasePRs.compactMap(\.flock) + live.map { v -> String in
+        let live = ctx.releasePRs.compactMap(FlockStore.ref).compactMap { flock.verdict($0) }
+        // Flock's own answer wins over a verdict a session wrote down earlier (it can be stale).
+        let verdicts = (live.isEmpty ? ctx.releasePRs.compactMap(\.flock) : []) + live.map { v -> String in
             switch v.state {
             case .clean: "clean"
             case .open, .failed: "changes_requested"
