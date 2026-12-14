@@ -512,6 +512,12 @@ private struct SidebarRailView: View {
 
     var body: some View {
         VStack(spacing: 2) {
+            // The app's own icon (from the bundle's AppIcon.icns) heads the rail.
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().interpolation(.high).frame(width: 30, height: 30)
+                .padding(.top, 2).padding(.bottom, 8)
+                .help("DevDeck")
+                .accessibilityLabel("DevDeck")
             ForEach(SidebarRail.allCases) { r in
                 RailButton(title: r.title, icon: r.icon, selected: r == current, badge: badge(r), help: "\(r.title) (⌘\(index(r)))") { select(r) }
             }
