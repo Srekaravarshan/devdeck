@@ -653,3 +653,7 @@ Brewfile                 tools for a new Mac
 - **Bug pool sorting**: click a column header to sort by it. The earlier keys stay as tie-breakers (up to 3), and each sorted header shows its place and direction, e.g. `Effort 1↑`, `Pri 2↑`. Reset in the footer.
 - **Flock**: the ticket page links to the Flock review for each open PR that has one.
 - **Git status**: each service card on a checkout page shows the checkout's state (`clean`, `3 changed`, `↑2`, `↓1`, conflicts). Click it for the full `git status` output. Read-only: it runs `git --no-optional-locks status` every 30 s while visible.
+
+## App icon
+
+A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To change it, edit the script, then run `swift scripts/make-icon.swift Resources/AppIcon.png` and rebuild `Resources/AppIcon.icns` with `sips` + `iconutil` (see the script header).
