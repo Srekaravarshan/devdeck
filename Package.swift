@@ -8,6 +8,11 @@ let package = Package(
         .executableTarget(
             name: "DevDeck",
             path: "Sources/DevDeck"
+        ),
+        .testTarget(
+            name: "DevDeckTests",
+            dependencies: ["DevDeck"],
+            path: "Tests/DevDeckTests"
         )
     ],
     swiftLanguageVersions: [.v5]

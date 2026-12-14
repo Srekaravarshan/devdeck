@@ -12,7 +12,7 @@ make run                      # swift run with your terminal's env (not the laun
 ```
 
 - SwiftPM only, no dependencies, Swift 5 language mode (`Package.swift`), macOS 14 target. Don't add packages without asking.
-- **Don't take screenshots** (no `DEVDECK_SNAPSHOT` runs): they cost too many tokens, and the user tests the UI by eye. Verify with a clean build and automated tests (`swift test`) for logic, and say plainly what you could not verify so the user can check it. The snapshot variables below stay documented for the user's own use.
+- **Don't take screenshots** (no `DEVDECK_SNAPSHOT` runs): they cost too many tokens, and the user tests the UI by eye. Verify with a clean build and automated tests (`swift test`, Swift Testing in `Tests/DevDeckTests`) for logic, and say plainly what you could not verify so the user can check it. The snapshot variables below stay documented for the user's own use.
 - `swift build` must stay warning-free in files you touch. A common one: a `static let` on a `@MainActor` class used from a nonisolated context needs `nonisolated static let`.
 
 ### Screenshots without Screen Recording permission

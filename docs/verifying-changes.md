@@ -1,6 +1,6 @@
 # Verifying a DevDeck change
 
-DevDeck has no test target. Check every change with a build, then with screenshots the app renders of itself (no Screen Recording permission needed). Test behaviour with fake actions. Never start or stop real dev services, the Docker stack, or mutating `hatch` commands to test something.
+Check every change with a clean build, then `swift test` (Swift Testing, in `Tests/DevDeckTests`: desk sync, release windows, Flock verdicts). Add a test when you change logic those cover. Don't take screenshots: the user checks the UI by eye, so say what you could not verify. Test behaviour with fake actions. Never start or stop real dev services, the Docker stack, or mutating `hatch` commands to test something.
 
 ## 1. Build
 
