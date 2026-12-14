@@ -1215,6 +1215,7 @@ struct DeskBacklogView: View {
     @TableColumnBuilder<BacklogRowModel, KeyPathComparator<BacklogRowModel>>
     private func columns(_ h: SortHeader<BacklogRowModel>) -> some TableColumnContent<BacklogRowModel, KeyPathComparator<BacklogRowModel>> {
         TicketColumns.lead(h)
+        TicketColumns.core(h)
         TicketColumns.details(h)
     }
 }

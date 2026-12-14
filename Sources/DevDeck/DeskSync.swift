@@ -175,6 +175,14 @@ enum GitHubFetch {
         return out
     }
 
+    /// Every PR into these release branches (anyone's: squad lines are shared), for `releasePrs`.
+    static func releasePRs(names: [String], owner: String) async throws -> [GitHubPR] {
+        let scope = owner.isEmpty ? "" : " org:\(owner)"
+        var out: [GitHubPR] = []
+        for n in names { out += try await search("is:pr base:\(n)\(scope)") }
+        return out
+    }
+
     private static func search(_ q: String) async throws -> [GitHubPR] {
         var prs: [GitHubPR] = []
         var after: String?
@@ -347,7 +355,13 @@ final class DeskSync: ObservableObject {
     }
 
     private func fetchGitHub() async -> Result<[GitHubPR], SyncFailure> {
-        do { return .success(try await GitHubFetch.myPRs(owner: DeskSyncSettings.owner)) } catch let e as SyncFailure {
+        do {
+            var prs = try await GitHubFetch.myPRs(owner: DeskSyncSettings.owner)
+            let names = DeskMerge.currentReleaseNames((try? Data(contentsOf: DeskStore.fileURL)) ?? Data())
+            let seen = Set(prs.map(\.url))
+            prs += try await GitHubFetch.releasePRs(names: names, owner: DeskSyncSettings.owner).filter { !seen.contains($0.url) }
+            return .success(prs)
+        } catch let e as SyncFailure {
             return .failure(e)
         } catch {
             return .failure(SyncFailure(message: error.localizedDescription))

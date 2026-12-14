@@ -50,7 +50,9 @@ struct ReleaseContext {
 
     /// The squad line: the desk's `squadLine`, else the ticket PR's base or the line hatch lists.
     static func line(of key: String, hatch: HatchStore) -> String? {
-        if let l = DeskStore.shared.releaseTicket(key)?.squadLine, !l.isEmpty { return l }
+        let t = DeskStore.shared.releaseTicket(key)
+        if let l = t?.squadLine, !l.isEmpty { return l }
+        if let b = t?.branch, b.hasPrefix("sse-squad-") { return b }
         let s = hatch.ticket(key)?.status
         let bases = (s?.currentBranches ?? []).flatMap { $0.pull_requests ?? [] }.compactMap(\.base)
         return bases.first { $0.hasPrefix("sse-squad-") } ?? s?.squad_branches?.compactMap(\.branch).first
@@ -59,7 +61,8 @@ struct ReleaseContext {
     /// Merged onto the line (not just a PR open into it): the desk's `squadLine`, a merged ticket PR
     /// into the line, or the line's own ticket list from `hatch status <line>`.
     static func carried(_ key: String, on line: String, hatch: HatchStore) -> Bool {
-        if DeskStore.shared.releaseTicket(key)?.squadLine == line { return true }
+        let t = DeskStore.shared.releaseTicket(key)
+        if t?.squadLine == line || t?.branch == line { return true }
         let prs = (hatch.ticket(key)?.status?.currentBranches ?? []).flatMap { $0.pull_requests ?? [] }
         if prs.contains(where: { $0.base == line && ($0.merged_at != nil || $0.state == "merged") }) { return true }
         return (hatch.squadStatus[line]?.repositories ?? []).contains { ($0.tickets ?? []).contains(key) }
@@ -146,15 +149,31 @@ extension HatchPipeline {
         } else if notesSayPosted && ctx.hasReleasePR {
             p.states[A] = .done
             p.details[A] = "Posted (desk notes)"
+        } else if ctx.releaseMerged {
+            // The release managers merged it, so it was announced (DevDeck just has no record of the post).
+            p.states[A] = .done
+            p.details[A] = "Done (release PR merged)"
         } else {
             p.states[A] = ctx.hasReleasePR ? .current : .todo
             p.details[A] = ctx.hasReleasePR ? "Not posted" : ""
         }
 
-        let verdicts = ctx.releasePRs.compactMap(\.flock)
+        // The desk's verdict when a Claude session recorded one, else Flock's own review of the release PR.
+        let flock = FlockStore.shared
+        let live = ctx.releasePRs.filter { $0.flock == nil }.compactMap(FlockStore.ref).compactMap { flock.verdict($0) }
+        let verdicts = ctx.releasePRs.compactMap(\.flock) + live.map { v -> String in
+            switch v.state {
+            case .clean: "clean"
+            case .open, .failed: "changes_requested"
+            case .reviewing, .reverifying: "reviewing"
+            case .needsReverify, .notReviewed: "not_reviewed"
+            }
+        }
         let startedAt = keys.compactMap { plate.entry($0)?.releaseFlockAt }.max()
         if !verdicts.isEmpty, verdicts.allSatisfy({ $0 == "approved" || $0 == "clean" }) {
             p.states[RF] = .done; p.details[RF] = "Approved"
+        } else if ctx.releaseMerged {
+            p.states[RF] = .done; p.details[RF] = verdicts.isEmpty ? "Done (release PR merged)" : "Merged with open findings"
         } else if verdicts.contains(where: { $0 == "changes_requested" }) {
             p.states[RF] = .blocked; p.details[RF] = "Changes requested"
         } else if verdicts.contains(where: { $0 == "reviewing" || $0 == "reverifying" }) {

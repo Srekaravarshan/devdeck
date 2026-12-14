@@ -131,6 +131,7 @@ struct BugPoolView: View {
     @TableColumnBuilder<PoolBug, KeyPathComparator<PoolBug>>
     private func columns(_ h: SortHeader<PoolBug>) -> some TableColumnContent<PoolBug, KeyPathComparator<PoolBug>> {
         TicketColumns.lead(h)
+        TicketColumns.core(h)
         TicketColumns.details(h)
     }
 
@@ -419,6 +420,7 @@ struct MyPlateView: View {
     private func columns(_ h: SortHeader<PlateRow>) -> some TableColumnContent<PlateRow, KeyPathComparator<PlateRow>> {
         TicketColumns.lead(h)
         TableColumn(h("Stage", \PlateRow.stageSort), value: \PlateRow.stageSort) { r in PlateStagePill(stage: r.entry.stage) }.width(min: 80, ideal: 100)
+        TicketColumns.core(h)
         TableColumn(h("Next step", \PlateRow.next), value: \PlateRow.next) { r in Text(r.next).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }.width(min: 100, ideal: 180)
         TableColumn(h("Picked", \PlateRow.pickedSort), value: \PlateRow.pickedSort) { r in Text(ageText(r.entry.pickedAt)).font(.dsSmall).foregroundStyle(Theme.ink3).help("Time on your plate") }.width(min: 48, ideal: 60)
         TicketColumns.details(h)
@@ -680,6 +682,7 @@ struct DoneThisMonthView: View {
     @TableColumnBuilder<DoneRow, KeyPathComparator<DoneRow>>
     private func columns(_ h: SortHeader<DoneRow>) -> some TableColumnContent<DoneRow, KeyPathComparator<DoneRow>> {
         TicketColumns.lead(h)
+        TicketColumns.core(h)
         TableColumn(h("Cycle", \DoneRow.cycleDays), value: \DoneRow.cycleDays) { r in Text(String(format: "%.0fd", r.cycleDays)).font(.dsSmall).foregroundStyle(Theme.ink2) }.width(min: 44, ideal: 60)
         TableColumn(h("Shipped", \DoneRow.shipped), value: \DoneRow.shipped) { r in
             Text(r.entry.shippedAt.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "—").font(.dsSmall).foregroundStyle(Theme.ink3)

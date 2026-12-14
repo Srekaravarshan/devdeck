@@ -38,6 +38,7 @@ struct SettingsView: View {
                 }
             }
             DeskSyncSettingsSection()
+            FlockSettingsSection()
             Section("Notifications") {
                 Toggle("Jobs finished or failed", isOn: notifier.$jobs)
                 Toggle("Cutoff in 3 h with plate items not merged yet", isOn: notifier.$cutoff)

@@ -37,68 +37,149 @@ enum TicketColumns {
         ]
     }
 
-    /// Priority and title: the first columns of every ticket table.
+    /// Title and marks: the first columns of every ticket table. A page's Stage column goes right after.
     @TableColumnBuilder<Row, KeyPathComparator<Row>>
     static func lead<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
-        TableColumn(h("Pri", \Row.facts.prioritySort), value: \Row.facts.prioritySort) { r in PriorityMark(priority: r.facts.priority) }
-            .width(min: 40, ideal: 48)
         TableColumn(h("Title", \Row.facts.title), value: \Row.facts.title) { r in TitleCell(row: r) }
             .width(min: 200, ideal: 360)
+        TableColumn(h("Marks", \Row.facts.marksSort), value: \Row.facts.marksSort) { r in
+            PerTicket(keys: r.keys) { MarksCell(key: $0) }
+        }
+        .width(min: 70, ideal: 140)
     }
 
-    /// The ticket's details, after any page columns.
+    /// Where the work stands: stack, PRs, Flock and release. After the page's Stage, before its other columns.
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func core<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        stack(h)
+        prsAndFlock(h)
+        release(h)
+    }
+
+    /// The rest of the ticket's details, after any page columns.
     @TableColumnBuilder<Row, KeyPathComparator<Row>>
     static func details<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
-        Group {
-            TableColumn(h("Marks", \Row.facts.marksSort), value: \Row.facts.marksSort) { r in
-                PerTicket(keys: r.keys) { MarksCell(key: $0) }
-            }
-            .width(min: 70, ideal: 140)
-            TableColumn(h("Jira", \Row.facts.jiraSort), value: \Row.facts.jiraSort) { r in
-                PerTicket(keys: r.keys) { k in JiraCell(status: k == r.id ? r.facts.jiraStatus : nil, key: k) }
-            }
-            .width(min: 70, ideal: 110)
-            TableColumn(h("Type", \Row.facts.typeSort), value: \Row.facts.typeSort) { r in
-                Text(r.facts.type.isEmpty ? "—" : r.facts.type).font(.dsSmall).foregroundStyle(r.facts.type.isEmpty ? Theme.ink3 : Theme.ink2).lineLimit(1)
-            }
-            .width(min: 44, ideal: 60)
-            TableColumn(h("Stack", \Row.facts.stackSort), value: \Row.facts.stackSort) { r in
-                if let s = r.facts.stack { TagPill(text: s.rawValue, tag: s.tag) } else { Dash() }
-            }
-            .width(min: 50, ideal: 60)
-            TableColumn(h("Area", \Row.facts.areaSort), value: \Row.facts.areaSort) { r in
-                Text(r.facts.area ?? "—").font(.dsSmall).foregroundStyle(r.facts.area == nil ? Theme.ink3 : Theme.ink2).lineLimit(1)
-            }
-            .width(min: 60, ideal: 110)
-            TableColumn(h("Effort", \Row.facts.effortSort), value: \Row.facts.effortSort) { r in
-                if let e = r.facts.effort { EffortMeter(effort: e) } else { Dash() }
-            }
-            .width(min: 64, ideal: 80)
+        jiraAndType(h)
+        areaAndEffort(h)
+        labels(h)
+        updated(h)
+        fix(h)
+        plate(h)
+    }
+
+    // The pieces, for pages that show only some of them (the release table).
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func stack<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Stack", \Row.facts.stackSort), value: \Row.facts.stackSort) { r in
+            if let s = r.facts.stack { TagPill(text: s.rawValue, tag: s.tag) } else { Dash() }
         }
-        Group {
-            TableColumn(h("Labels", \Row.facts.labelSort), value: \Row.facts.labelSort) { r in
-                if r.facts.labels.isEmpty { Dash() }
-                else { HStack(spacing: 4) { ForEach(r.facts.labels, id: \.self) { Pill(text: $0) } }.help(r.facts.labels.joined(separator: ", ")) }
-            }
-            .width(min: 80, ideal: 180)
-            TableColumn(h("Updated", \Row.facts.ageSort), value: \Row.facts.ageSort) { r in
-                Text(r.facts.ageText).font(.dsSmall).foregroundStyle((r.facts.ageDays ?? 0) > 180 ? Tag.orange.ink : Theme.ink2)
-                    .help("Last updated in Jira")
-            }
-            .width(min: 52, ideal: 64)
-            TableColumn(h("Fix", \Row.facts.fixSort), value: \Row.facts.fixSort) { r in FixStatePill(state: r.facts.fix) }
-                .width(min: 64, ideal: 76)
-            TableColumn(h("PRs", \Row.facts.prSort), value: \Row.facts.prSort) { r in TicketPRCell(prs: r.facts.prs) }
-                .width(min: 80, ideal: 150)
-            TableColumn(h("Plate", \Row.facts.plateOrder), value: \Row.facts.plateOrder) { r in
-                PlateCell(key: r.id)
-            }
-            .width(min: 60, ideal: 84)
-            TableColumn(h("Release", \Row.facts.releaseSort), value: \Row.facts.releaseSort) { r in
-                Text(r.facts.releaseName.isEmpty ? "—" : r.facts.releaseName).font(.dsSmall)
-                    .foregroundStyle(r.facts.releaseName.isEmpty ? Theme.ink3 : Theme.ink2).lineLimit(1)
-            }
+        .width(min: 50, ideal: 60)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func prsAndFlock<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("PRs", \Row.facts.prSort), value: \Row.facts.prSort) { r in TicketPRCell(prs: r.facts.prs) }
+            .width(min: 80, ideal: 150)
+        TableColumn("Flock") { r in FlockCell(keys: r.keys) }
             .width(min: 70, ideal: 120)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func release<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Release", \Row.facts.releaseSort), value: \Row.facts.releaseSort) { r in
+            Text(r.facts.releaseName.isEmpty ? "—" : r.facts.releaseName).font(.dsSmall)
+                .foregroundStyle(r.facts.releaseName.isEmpty ? Theme.ink3 : Theme.ink2).lineLimit(1)
+        }
+        .width(min: 70, ideal: 120)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func jiraAndType<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Jira", \Row.facts.jiraSort), value: \Row.facts.jiraSort) { r in
+            PerTicket(keys: r.keys) { k in JiraCell(status: k == r.id ? r.facts.jiraStatus : nil, key: k) }
+        }
+        .width(min: 70, ideal: 110)
+        TableColumn(h("Type", \Row.facts.typeSort), value: \Row.facts.typeSort) { r in
+            Text(r.facts.type.isEmpty ? "—" : r.facts.type).font(.dsSmall).foregroundStyle(r.facts.type.isEmpty ? Theme.ink3 : Theme.ink2).lineLimit(1)
+        }
+        .width(min: 44, ideal: 60)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func areaAndEffort<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Area", \Row.facts.areaSort), value: \Row.facts.areaSort) { r in
+            Text(r.facts.area ?? "—").font(.dsSmall).foregroundStyle(r.facts.area == nil ? Theme.ink3 : Theme.ink2).lineLimit(1)
+        }
+        .width(min: 60, ideal: 110)
+        TableColumn(h("Effort", \Row.facts.effortSort), value: \Row.facts.effortSort) { r in
+            if let e = r.facts.effort { EffortMeter(effort: e) } else { Dash() }
+        }
+        .width(min: 64, ideal: 80)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func labels<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Labels", \Row.facts.labelSort), value: \Row.facts.labelSort) { r in
+            if r.facts.labels.isEmpty { Dash() }
+            else { HStack(spacing: 4) { ForEach(r.facts.labels, id: \.self) { Pill(text: $0) } }.help(r.facts.labels.joined(separator: ", ")) }
+        }
+        .width(min: 80, ideal: 180)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func updated<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Updated", \Row.facts.ageSort), value: \Row.facts.ageSort) { r in
+            Text(r.facts.ageText).font(.dsSmall).foregroundStyle((r.facts.ageDays ?? 0) > 180 ? Tag.orange.ink : Theme.ink2)
+                .help("Last updated in Jira")
+        }
+        .width(min: 52, ideal: 64)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func fix<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Fix", \Row.facts.fixSort), value: \Row.facts.fixSort) { r in FixStatePill(state: r.facts.fix) }
+            .width(min: 64, ideal: 76)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func plate<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Plate", \Row.facts.plateOrder), value: \Row.facts.plateOrder) { r in
+            PlateCell(key: r.id)
+        }
+        .width(min: 60, ideal: 84)
+    }
+}
+
+/// The ticket PRs' Flock review, from Flock itself (worst PR wins); falls back to Hatch's view when no
+/// Flock API key is set or the ticket has no PR on the desk.
+private struct FlockCell: View {
+    let keys: [String]
+    @ObservedObject private var flock = FlockStore.shared
+    @EnvironmentObject private var hatch: HatchStore
+
+    var body: some View {
+        let refs = keys.flatMap { DeskStore.shared.ticket($0).prs }.compactMap(FlockStore.ref)
+        if flock.hasKey, !refs.isEmpty {
+            if let v = FlockVerdict.worst(refs.compactMap { flock.verdict($0) }) {
+                TagPill(text: v.text, tag: v.tag).help("Flock: " + v.detail + (refs.count > 1 ? " (worst of \(refs.count) PRs)" : ""))
+            } else {
+                Text("…").font(.dsSmall).foregroundStyle(Theme.ink3).help("Asking Flock")
+            }
+        } else {
+            let i = HatchPipeline.Step.review.rawValue
+            if let p = hatch.sharedPipeline(keys)?.pipeline, !p.details[i].isEmpty {
+                let tag: Tag = switch p.states[i] {
+                case .done: .green
+                case .blocked, .failed: .red
+                case .running: .blue
+                case .current: .orange
+                default: .grey
+                }
+                TagPill(text: p.details[i], tag: tag).help("From Hatch: " + p.details[i])
+            } else {
+                Dash()
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ struct ReleasePageView: View {
     let id: String
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
+    @ObservedObject private var flock = FlockStore.shared   // release PRs' Flock reviews fill the Release Flock step
     private let store = Nav()
     @EnvironmentObject private var hatch: HatchStore
 
@@ -79,13 +80,17 @@ struct ReleasePageView: View {
         TicketColumns.lead(h)
         TableColumn(h("Stage", \ReleaseRowModel.progress), value: \ReleaseRowModel.progress) { r in stageCell(r) }
             .width(min: PipelineView.width + 10, ideal: PipelineView.width + 10)
+        TicketColumns.prsAndFlock(h)
         TableColumn("Squad PR") { r in prCell(r.squadPRs, muted: r.squadMerged, line: r.line.map { "Ticket PR into \($0)" }) }
             .width(min: 80, ideal: 95)
         TableColumn("Release PR") { r in releaseCell(r) }
             .width(min: 80, ideal: 95)
         TableColumn(h("Gate", \ReleaseRowModel.gateSort), value: \ReleaseRowModel.gateSort) { r in gateCell(r) }
             .width(min: 60, ideal: 90)
-        TicketColumns.details(h)
+        // The release table skips Stack, Area, Effort, Updated, Plate and Release (the page is the release).
+        TicketColumns.jiraAndType(h)
+        TicketColumns.labels(h)
+        TicketColumns.fix(h)
     }
 
     @ViewBuilder private func stageCell(_ r: ReleaseRowModel) -> some View {

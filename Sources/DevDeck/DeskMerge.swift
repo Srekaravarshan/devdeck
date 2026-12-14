@@ -8,7 +8,8 @@ import Foundation
 //                ticket in the backlog or a release: title (Jira's summary wins), jiraStatus, type,
 //                priority, labels, fixVersions, updated, url; plus backlogAt
 //   app (GitHub) per PR it finds: state, review, url (an open or merged one is added to `prs` when missing); a release ticket's
-//                `branch` when it has none
+//                `branch` when it has none; and a release ticket's squad line → release PRs into `releasePrs` (moved out
+//                of `prs` when they were listed there)
 //   app (manual) releases with "source": "manual" (added in the app)
 //   Claude       everything else: releases from the calendar, membership, status, notes, squadLine,
 //                releasePrs, checks, work, collections, todos, testing
@@ -133,9 +134,11 @@ enum DeskMerge {
     /// PRs the fetch didn't return are left alone: Claude may track teammates' PRs there.
     static func applyGitHub(_ root: inout DeskJSON, prs: [GitHubPR]) {
         let ticketPRs = prs.filter { !$0.isPromotion }
-        guard !ticketPRs.isEmpty else { return }
-        func merge(_ t: inout DeskJSON, isRelease: Bool) {
+        let promotions = prs.filter(\.isPromotion)
+        guard !prs.isEmpty else { return }
+        func merge(_ t: inout DeskJSON, isRelease: Bool, release: String? = nil) {
             guard let key = t["key"]?.stringValue else { return }
+            if let release { mergePromotions(&t, key: key, release: release, promotions: promotions) }
             let mine = ticketPRs.filter { $0.keys.contains(key) }
             guard !mine.isEmpty else { return }
             var list = t["prs"]?.arrayValue ?? []
@@ -162,7 +165,8 @@ enum DeskMerge {
         if var releases = root["releases"]?.arrayValue {
             for r in releases.indices {
                 guard var tickets = releases[r]["tickets"]?.arrayValue else { continue }
-                for t in tickets.indices { merge(&tickets[t], isRelease: true) }
+                let name = releases[r]["name"]?.stringValue
+                for t in tickets.indices { merge(&tickets[t], isRelease: true, release: name) }
                 releases[r]["tickets"] = .array(tickets)
             }
             root["releases"] = .array(releases)
@@ -170,6 +174,46 @@ enum DeskMerge {
         if var backlog = root["backlog"]?.arrayValue {
             for b in backlog.indices { merge(&backlog[b], isRelease: false) }
             root["backlog"] = .array(backlog)
+        }
+    }
+
+    /// A release ticket's promotion PRs (its squad line → this release): the PR's head is the ticket's
+    /// squad line (`squadLine`, or a `branch` that is one), its title names the ticket, or the ticket already
+    /// lists it among its `prs`. Those go into `releasePrs` with GitHub's state, and leave `prs`.
+    private static func mergePromotions(_ t: inout DeskJSON, key: String, release: String, promotions: [GitHubPR]) {
+        let lines = [t["squadLine"]?.stringValue, t["branch"]?.stringValue].compactMap { $0 }.filter { $0.hasPrefix("sse-squad-") }
+        var ticketList = t["prs"]?.arrayValue ?? []
+        let listedURLs = Set(ticketList.compactMap { $0["url"]?.stringValue })
+        let mine = promotions.filter { p in
+            p.base == release && (lines.contains(p.head) || p.keys.contains(key) || listedURLs.contains(p.url))
+        }
+        guard !mine.isEmpty else { return }
+        var list = t["releasePrs"]?.arrayValue ?? []
+        for pr in mine {
+            let num = String(pr.number)
+            let i = list.firstIndex { e in
+                e["url"]?.stringValue == pr.url || (e["num"]?.stringValue == num && [pr.repo, pr.ownerRepo].contains(e["repo"]?.stringValue ?? ""))
+            }
+            if i == nil, pr.state == "declined" { continue }
+            var e = i.map { list[$0] } ?? .object([("repo", .string(pr.repo)), ("num", .string(num))])
+            e["state"] = .string(pr.state)
+            e["url"] = .string(pr.url)
+            e["review"] = pr.review.map(DeskJSON.string)
+            if let i { list[i] = e } else { list.append(e) }
+            ticketList.removeAll { $0["url"]?.stringValue == pr.url }
+        }
+        t["releasePrs"] = .array(list)
+        t["prs"] = .array(ticketList)
+    }
+
+    /// Names of the desk's releases that ship within 45 days either side of `now` (their promotion PRs are worth fetching).
+    static func currentReleaseNames(_ data: Data, now: Date = Date()) -> [String] {
+        guard let root = try? DeskJSON.parse(data) else { return [] }
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC")
+        return (root["releases"]?.arrayValue ?? []).compactMap { r -> String? in
+            guard let name = r["name"]?.stringValue, name.hasPrefix("release/") else { return nil }
+            guard let d = (r["release"]?.stringValue).flatMap({ f.date(from: String($0.prefix(10))) }) else { return name }
+            return abs(d.timeIntervalSince(now)) <= 45 * 86_400 ? name : nil
         }
     }
 

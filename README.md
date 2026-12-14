@@ -555,7 +555,7 @@ It runs on launch, every N minutes (Settings › Desk sync; 0 = only on launch a
 |---|---|
 | `backlog` membership: your open assigned issues that aren't in a release (done ones and ones no longer assigned drop out; an item's other fields, such as `notes`, stay while it's listed) | DevDeck (Jira) |
 | Per ticket in the backlog or a release: `jiraStatus`, `type`, `priority`, `labels`, `fixVersions`, `updated`, `url`, and `title` (Jira's summary, also on release tickets); `backlogAt` | DevDeck (Jira) |
-| `prs[]` entries it finds: `state` (`open` / `merged` / `declined`), `review` (`approved` / `changes_requested` / `review_required`), `url`; adds open or merged PRs that aren't listed; never removes one. A release ticket's `branch` when it has none | DevDeck (GitHub) |
+| `prs[]` entries it finds: `state` (`open` / `merged` / `declined`), `review` (`approved` / `changes_requested` / `review_required`), `url`; adds open or merged PRs that aren't listed; never removes one. A release ticket's `branch` when it has none. A release ticket's squad line → release PRs (found by searching PRs into each release branch shipping within 45 days; matched by head = the ticket's squad line, a title naming the ticket, or already listed on it) go into `releasePrs` with GitHub's state, and out of `prs` | DevDeck (GitHub) |
 | Releases with `"source": "manual"` (Releases › Add Release; their dates are editable and an empty one can be deleted on its page) | You, in DevDeck |
 | Releases from the calendar, which tickets are in which release, `status`, `notes`, `squadLine`, `releasePrs`, `checks`, `work` (and collections), `todos` | Claude (optional) |
 | `testing` (effort, area, setup, fix note) and release moves | You, in DevDeck, or Claude |
@@ -661,3 +661,8 @@ A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To chang
 ## Appearance
 
 Settings (⌘,) › Appearance: **Theme** is a grid of 11 colour themes (Default, Dusk, Ocean, Forest, Sakura, Lavender, Sandstone, Mint, Ember, Nord, Solarized), each with a light and a dark version, and **Mode** forces Light or Dark or follows the system. Both apply at once. Default and Dusk (the app icon's colours) are tuned by hand; the others are mixed from a small seed per mode in `ThemeSeed` (Theme.swift), so adding a theme is one seed entry. Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.
+
+## Flock column
+
+Every ticket table has a **Flock** column with the latest Flock review of the ticket's PRs (worst PR wins): Clean, *N* open (red when any is high), Reviewing, Re-verifying, Re-verify, Failed or Not reviewed; the tooltip has the high / medium / low counts. DevDeck reads it from Flock's MCP server (`list_reviews`, `get_review_status`; read-only, refreshed every 5 minutes) with the API key saved in Settings › Flock (DevDeck's own Keychain item). Without a key it falls back to what `hatch status` reports. Debug: `DEVDECK_FLOCK_KEY` supplies the key for a run.
+

@@ -71,11 +71,12 @@ struct CollectionPageView: View {
 
     @TableColumnBuilder<CollectionRow, KeyPathComparator<CollectionRow>>
     private func columns(_ h: SortHeader<CollectionRow>) -> some TableColumnContent<CollectionRow, KeyPathComparator<CollectionRow>> {
+        TicketColumns.lead(h)
+        TicketColumns.core(h)
         TableColumn(h("#", \CollectionRow.rank), value: \CollectionRow.rank) { r in
             Text(verbatim: "\(r.rank)").font(.dsSmall).monospacedDigit().foregroundStyle(Theme.ink3)
         }
         .width(min: 44, ideal: 48, max: 56)
-        TicketColumns.lead(h)
         TableColumn(h("Change", \CollectionRow.note), value: \CollectionRow.note) { r in
             Text(r.note).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1).help(r.note)
         }
