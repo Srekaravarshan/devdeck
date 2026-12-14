@@ -10,9 +10,12 @@ enum Palette: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String { self == .standard ? "Default" : "Dusk" }
     static let key = "appearance.palette"
-    /// Read on every colour resolve, so it's cached here and updated by `Appearance.apply`.
-    nonisolated(unsafe) static var current: Palette = Palette(rawValue: ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_COLORS"]
-        ?? UserDefaults.standard.string(forKey: key) ?? "") ?? .standard
+    private static let override = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_COLORS"].flatMap(Palette.init(rawValue:))
+    /// Read on every colour resolve, straight from the saved setting (UserDefaults keeps it in memory),
+    /// so a view rebuilt right after the Settings picker changes already draws in the new palette.
+    static var current: Palette {
+        override ?? Palette(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .standard
+    }
 }
 
 /// Light / dark mode override, picked in Settings › Appearance.
@@ -30,7 +33,6 @@ enum Appearance {
         let d = UserDefaults.standard, env = ProcessInfo.processInfo.environment
         // Debug snapshots: DEVDECK_SNAPSHOT_COLORS=dusk|standard overrides the setting without saving it,
         // and DEVDECK_SNAPSHOT_APPEARANCE keeps control of light/dark.
-        Palette.current = Palette(rawValue: env["DEVDECK_SNAPSHOT_COLORS"] ?? d.string(forKey: Palette.key) ?? "") ?? .standard
         if env["DEVDECK_SNAPSHOT_APPEARANCE"] == nil {
             applyMode(AppearanceMode(rawValue: d.string(forKey: AppearanceMode.key) ?? "") ?? .system)
         }
@@ -54,7 +56,7 @@ struct PaletteRoot: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .id(Palette.current.rawValue + palette)
+            .id(palette)
             .tint(Theme.accent)
             .onAppear { Appearance.apply() }
             .onChange(of: palette) { Appearance.apply() }

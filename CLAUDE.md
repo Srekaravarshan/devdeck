@@ -35,11 +35,11 @@ DEVDECK_SNAPSHOT=/tmp/shot.png DEVDECK_SNAPSHOT_SELECT=<sidebar id> DEVDECK_SNAP
 
 ### Relaunching the user's running DevDeck
 
-Only when asked or clearly expected after a build, and never while it's running commands:
+**Rule: after every change, commit, push, install and reopen, without asking.** The user's DevDeck is `/Applications/DevDeck.app`; finish every task with `scripts/build-app.sh --install`, then quit and reopen it and confirm the new start time. Never while it's running commands (then tell the user instead):
 
 ```bash
-P=$(pgrep -x DevDeck); pgrep -P $P -lf | grep -v 'status\|summary\|tail '   # anything left = busy, don't quit
-osascript -e 'quit app id "local.devdeck"'; sleep 2; open build/DevDeckBuild.app       # retry open once on error -600
+P=$(pgrep -f /Applications/DevDeck.app/Contents/MacOS/DevDeck); pgrep -P $P -lf | grep -v 'status\|summary\|tail '   # anything left = busy, don't quit
+osascript -e 'tell application "/Applications/DevDeck.app" to quit'; sleep 2; open /Applications/DevDeck.app   # retry open once on error -600
 ```
 
 Dev services live in tmux, so quitting DevDeck doesn't stop them; running Hatch jobs and one-off commands (install, migrate, deploy) would be killed.
