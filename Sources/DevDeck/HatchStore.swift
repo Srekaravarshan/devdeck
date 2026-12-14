@@ -5,6 +5,11 @@ import Foundation
 /// Mutating commands only run from a sheet's confirm button; long ones become jobs with a log.
 @MainActor
 final class HatchStore: ObservableObject {
+    /// The app's store, for views that can be shown where no `environmentObject` was passed down
+    /// (table cells in some windows): reading a missing `@EnvironmentObject` crashes the app.
+    nonisolated(unsafe) static private(set) weak var current: HatchStore?
+    init() { HatchStore.current = self }
+
     struct TicketEntry: Identifiable {
         var key: String
         var sources: [String] = []      // where we found it: workspace or checkout paths

@@ -156,7 +156,6 @@ enum TicketColumns {
 private struct FlockCell: View {
     let keys: [String]
     @ObservedObject private var flock = FlockStore.shared
-    @EnvironmentObject private var hatch: HatchStore
 
     var body: some View {
         let refs = keys.flatMap { DeskStore.shared.ticket($0).prs }.compactMap(FlockStore.ref)
@@ -166,7 +165,20 @@ private struct FlockCell: View {
             } else {
                 Text("…").font(.dsSmall).foregroundStyle(Theme.ink3).help("Asking Flock")
             }
+        } else if let hatch = HatchStore.current {
+            HatchReviewCell(keys: keys, hatch: hatch)
         } else {
+            Dash()
+        }
+    }
+}
+
+/// Hatch's view of the review step, for tickets Flock can't answer for.
+private struct HatchReviewCell: View {
+    let keys: [String]
+    @ObservedObject var hatch: HatchStore
+
+    var body: some View {
             let i = HatchPipeline.Step.review.rawValue
             if let p = hatch.sharedPipeline(keys)?.pipeline, !p.details[i].isEmpty {
                 let tag: Tag = switch p.states[i] {
@@ -180,7 +192,6 @@ private struct FlockCell: View {
             } else {
                 Dash()
             }
-        }
     }
 }
 
