@@ -660,4 +660,4 @@ A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To chang
 
 ## Appearance
 
-Settings (⌘,) › Appearance: **Colours** switches between Default and Dusk (cream paper, forest-green accents, the app icon's peach and rose), and **Mode** forces Light or Dark or follows the system. Both apply at once. Debug: `DEVDECK_SNAPSHOT_COLORS=dusk` renders a screenshot in Dusk without changing the saved setting.
+Settings (⌘,) › Appearance: **Theme** is a grid of 11 colour themes (Default, Dusk, Ocean, Forest, Sakura, Lavender, Sandstone, Mint, Ember, Nord, Solarized), each with a light and a dark version, and **Mode** forces Light or Dark or follows the system. Both apply at once. Default and Dusk (the app icon's colours) are tuned by hand; the others are mixed from a small seed per mode in `ThemeSeed` (Theme.swift), so adding a theme is one seed entry. Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.

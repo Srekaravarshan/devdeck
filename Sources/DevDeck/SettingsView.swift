@@ -13,16 +13,13 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker("Colours", selection: $palette) {
-                    ForEach(Palette.allCases) { p in Text(p.title).tag(p.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                PaletteSwatches(palette: Palette(rawValue: palette) ?? .standard)
+                LabeledContent("Theme") { Text((Palette(rawValue: palette) ?? .standard).title) }
+                ThemeGrid(selection: $palette)
                 Picker("Mode", selection: $mode) {
                     ForEach(AppearanceMode.allCases) { m in Text(m.title).tag(m.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                Text("Dusk takes its colours from the app icon: cream paper, forest-green accents, a peach and rose sky.")
+                Text("Dusk takes its colours from the app icon. Every theme has a light and a dark version; Mode picks which.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Plate") {
@@ -63,23 +60,43 @@ struct SettingsView: View {
     }
 }
 
-/// A row of colour chips previewing a palette (fixed hex, so it shows the palette you're about to pick).
-private struct PaletteSwatches: View {
-    let palette: Palette
-    private var chips: [UInt32] {
-        palette == .dusk
-            ? [0xFFFBF6, 0xF7C59F, 0xEFA48B, 0xC98E95, 0x7E8C7A, 0x4E7A66, 0x8FA6A3, 0x2F3A33]
-            : [0xFFFFFF, 0xF7F7F5, 0xEFEFED, 0x2383E2, 0x4F9768, 0xD9730D, 0xE03E3E, 0x37352F]
-    }
+/// Theme cards: a strip of the theme's colours and its name; click to switch.
+private struct ThemeGrid: View {
+    @Binding var selection: String
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(chips, id: \.self) { hex in
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255))
-                    .frame(width: 26, height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.1)))
-            }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+            ForEach(Palette.allCases) { p in card(p) }
         }
+        .padding(.vertical, 2)
+    }
+
+    private func card(_ p: Palette) -> some View {
+        let on = p.rawValue == selection
+        return Button { selection = p.rawValue } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 0) {
+                    ForEach(Array(p.chips.enumerated()), id: \.offset) { _, hex in
+                        Rectangle().fill(Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+                                               blue: Double(hex & 0xFF) / 255))
+                    }
+                }
+                .frame(height: 22)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.1)))
+                HStack(spacing: 4) {
+                    Text(p.title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                    Spacer(minLength: 0)
+                    if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
+                }
+            }
+            .padding(6)
+            .contentShape(Rectangle())
+            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accentBg : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Theme.accent : Theme.sep, lineWidth: on ? 1.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(p.title) theme")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
