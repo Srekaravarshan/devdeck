@@ -96,14 +96,19 @@ enum TicketColumns {
 
     @TableColumnBuilder<Row, KeyPathComparator<Row>>
     static func jiraAndType<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
-        TableColumn(h("Jira", \Row.facts.jiraSort), value: \Row.facts.jiraSort) { r in
-            PerTicket(keys: r.keys) { k in JiraCell(status: k == r.id ? r.facts.jiraStatus : nil, key: k) }
-        }
-        .width(min: 70, ideal: 110)
+        jira(h)
         TableColumn(h("Type", \Row.facts.typeSort), value: \Row.facts.typeSort) { r in
             Text(r.facts.type.isEmpty ? "—" : r.facts.type).font(.dsSmall).foregroundStyle(r.facts.type.isEmpty ? Theme.ink3 : Theme.ink2).lineLimit(1)
         }
         .width(min: 44, ideal: 60)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func jira<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
+        TableColumn(h("Jira", \Row.facts.jiraSort), value: \Row.facts.jiraSort) { r in
+            PerTicket(keys: r.keys) { k in JiraCell(status: k == r.id ? r.facts.jiraStatus : nil, key: k) }
+        }
+        .width(min: 70, ideal: 110)
     }
 
     @TableColumnBuilder<Row, KeyPathComparator<Row>>
@@ -112,6 +117,11 @@ enum TicketColumns {
             Text(r.facts.area ?? "—").font(.dsSmall).foregroundStyle(r.facts.area == nil ? Theme.ink3 : Theme.ink2).lineLimit(1)
         }
         .width(min: 60, ideal: 110)
+        effort(h)
+    }
+
+    @TableColumnBuilder<Row, KeyPathComparator<Row>>
+    static func effort<Row: TicketRow>(_ h: SortHeader<Row>) -> some TableColumnContent<Row, KeyPathComparator<Row>> {
         TableColumn(h("Effort", \Row.facts.effortSort), value: \Row.facts.effortSort) { r in
             if let e = r.facts.effort { EffortMeter(effort: e) } else { Dash() }
         }
