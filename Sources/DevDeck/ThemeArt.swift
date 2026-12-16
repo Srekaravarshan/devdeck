@@ -114,7 +114,7 @@ struct ThemeArtLayer: View {
     }
 }
 
-/// The photo theme's photo, blurred, filling the whole window once. The panels on top tint it.
+/// The window background behind the panels: the theme's photo, blurred, or the rail colour.
 struct PhotoBackdrop: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
@@ -123,7 +123,7 @@ struct PhotoBackdrop: View {
     var body: some View {
         GeometryReader { g in
             ZStack {
-                Theme.pageSolid
+                Theme.rail
                 if let img = ThemeArt.photo {
                     Image(nsImage: img).resizable().scaledToFill()
                         .frame(width: g.size.width, height: g.size.height)

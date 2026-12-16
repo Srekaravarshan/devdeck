@@ -23,8 +23,8 @@ struct MainView: View {
                 // Open Actions Folder lives in the File menu (⇧⌘O) and Settings, not here.
             }
         }
-        // Photo themes: the photo runs under the title bar too.
-        .toolbarBackground(ThemeArt.photoActive ? .hidden : .automatic, for: .windowToolbar)
+        // The window background (photo or rail colour) runs under the title bar too.
+        .toolbarBackground(.hidden, for: .windowToolbar)
         .sheet(isPresented: $palette) { CommandPalette() }
         .background { Button("") { palette = true }.keyboardShortcut("k", modifiers: .command).opacity(0) }
         .onReceive(PlateStore.shared.$entries) { _ in DispatchQueue.main.async { Notifier.shared.planCutoffWarnings(desk: .shared, plate: .shared) } }
@@ -46,27 +46,24 @@ struct MainView: View {
         }
     }
 
-    /// Photo themes: one photo behind the whole window, with the sidebar and the main pane as rounded,
-    /// frosted panels floating on it. Other themes: the usual split view.
+    /// The sidebar and the main pane as rounded panels floating on the window background, with gaps:
+    /// a photo theme's photo, otherwise the rail colour.
     @ViewBuilder private var layout: some View {
-        if ThemeArt.photoActive {
-            ZStack {
+        let photo = ThemeArt.photoActive
+        ZStack {
                 PhotoBackdrop().ignoresSafeArea()
                 HStack(spacing: Self.gap) {
                     SidebarView()
                         .frame(width: 248)
-                        .background(Theme.sideSolid.opacity(ThemeArt.panelTint(image)))
+                        .background(photo ? Theme.sideSolid.opacity(ThemeArt.panelTint(image)) : Theme.side)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
                     detailColumn
-                        .background(Theme.pageSolid.opacity(ThemeArt.panelTint(image)))
+                        .background(photo ? Theme.pageSolid.opacity(ThemeArt.panelTint(image)) : Theme.page)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
                 }
                 .padding(Self.gap)
-            }
-        } else {
-            NavigationSplitView { SidebarView() } detail: { detailColumn }
         }
     }
 
