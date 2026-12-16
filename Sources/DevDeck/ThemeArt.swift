@@ -114,48 +114,22 @@ struct ThemeArtLayer: View {
     }
 }
 
-struct WindowSizeKey: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
-
-private struct WindowSizeEnv: EnvironmentKey { static let defaultValue = CGSize.zero }
-extension EnvironmentValues {
-    /// The main window's content size, so each region can cut its part of one shared photo.
-    var windowSize: CGSize {
-        get { self[WindowSizeEnv.self] }
-        set { self[WindowSizeEnv.self] = newValue }
-    }
-}
-
-/// A region's background: `base` normally; for a photo theme, its part of the window-wide blurred photo
-/// (optionally tinted with `base` by the Photo slider). The sidebar and the main pane each draw one, aligned
-/// to the window so the photo reads as one image.
+/// The photo theme's photo, blurred, filling the whole window once. The panels on top tint it.
 struct PhotoBackdrop: View {
-    let base: Color
-    var tint = true
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
     @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
-    @AppStorage(ThemeArt.photoKey) private var strength = ThemeArt.defaultPhoto
-    @Environment(\.windowSize) private var window
 
     var body: some View {
-        ZStack {
-            base
-            if let img = ThemeArt.photo {
-                GeometryReader { g in
-                    let f = g.frame(in: .global)
-                    let w = max(window.width, f.maxX), h = max(window.height, f.maxY)
+        GeometryReader { g in
+            ZStack {
+                Theme.pageSolid
+                if let img = ThemeArt.photo {
                     Image(nsImage: img).resizable().scaledToFill()
-                        .frame(width: w, height: h)
+                        .frame(width: g.size.width, height: g.size.height)
                         .clipped()
                         .blur(radius: blur, opaque: true)
-                        .offset(x: -f.minX, y: -f.minY)
-                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-                        .clipped()
                 }
-                if tint { base.opacity(1 - strength) }
             }
         }
         .id("\(palette)|\(revision)")

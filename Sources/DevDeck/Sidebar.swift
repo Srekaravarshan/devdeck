@@ -74,7 +74,7 @@ struct SidebarView: View {
                 .background(alignment: .bottom) { ThemeArtLayer() }
                 .frame(maxWidth: .infinity)
         }
-        .background { ZStack { PhotoBackdrop(base: Theme.pageSolid, tint: false); Theme.side } }
+        .background(Theme.side)
         .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 320)
         .onChange(of: store.selectedActionID, initial: true) { _, id in
             if let id { lastPage[SidebarRail.of(id)] = id }

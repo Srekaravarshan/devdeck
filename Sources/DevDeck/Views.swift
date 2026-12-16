@@ -6,29 +6,9 @@ import SwiftUI
 struct MainView: View {
     @EnvironmentObject private var store: ActionStore
     @State private var palette = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_PALETTE"] != nil
-    @State private var windowSize = CGSize.zero
 
     var body: some View {
-        NavigationSplitView {
-            SidebarView()
-        } detail: {
-            // Plain stacking, not safe-area insets: a table's scroll view recomputes its content insets whenever a
-            // safe-area inset is re-applied (every status probe redraws this view), which moved the rows up and down.
-            VStack(spacing: 0) {
-                ShellBanner()
-                detail
-                    // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
-                    .textSelection(.enabled)
-                    .frame(maxHeight: .infinity)
-                DrawerStrip()
-            }
-            // Photo themes: the photo, blurred and tinted, behind the pages (which leave their background clear).
-            .background { PhotoBackdrop(base: Theme.pageSolid, tint: true).ignoresSafeArea() }
-        }
-        // The window size, so the sidebar and the main pane cut their part of one photo.
-        .background(GeometryReader { g in Color.clear.preference(key: WindowSizeKey.self, value: g.frame(in: .global).size) })
-        .onPreferenceChange(WindowSizeKey.self) { windowSize = $0 }
-        .environment(\.windowSize, windowSize)
+        layout
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button { store.goBack() } label: { Label("Back", systemImage: "chevron.left") }
@@ -42,6 +22,8 @@ struct MainView: View {
                 // Open Actions Folder lives in the File menu (⇧⌘O) and Settings, not here.
             }
         }
+        // Photo themes: the photo runs under the title bar too.
+        .toolbarBackground(ThemeArt.photoActive ? .hidden : .automatic, for: .windowToolbar)
         .sheet(isPresented: $palette) { CommandPalette() }
         .background { Button("") { palette = true }.keyboardShortcut("k", modifiers: .command).opacity(0) }
         .onReceive(PlateStore.shared.$entries) { _ in DispatchQueue.main.async { Notifier.shared.planCutoffWarnings(desk: .shared, plate: .shared) } }
@@ -60,6 +42,44 @@ struct MainView: View {
                     store.trigger(actionID: String(spec[..<slash]), commandID: String(spec[spec.index(after: slash)...]))
                 }
             }
+        }
+    }
+
+    /// Photo themes: one photo behind the whole window, with the sidebar and the main pane as rounded,
+    /// frosted panels floating on it. Other themes: the usual split view.
+    @ViewBuilder private var layout: some View {
+        if ThemeArt.photoActive {
+            ZStack {
+                PhotoBackdrop().ignoresSafeArea()
+                HStack(spacing: Self.gap) {
+                    SidebarView()
+                        .frame(width: 248)
+                        .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
+                    detailColumn
+                        .background(Theme.page)
+                        .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
+                }
+                .padding(Self.gap)
+            }
+        } else {
+            NavigationSplitView { SidebarView() } detail: { detailColumn }
+        }
+    }
+
+    private static let gap: CGFloat = 10, panelRadius: CGFloat = 12
+
+    // Plain stacking, not safe-area insets: a table's scroll view recomputes its content insets whenever a
+    // safe-area inset is re-applied (every status probe redraws this view), which moved the rows up and down.
+    private var detailColumn: some View {
+        VStack(spacing: 0) {
+            ShellBanner()
+            detail
+                // All page text can be selected and copied; clickable rows opt out (`.textSelection(.disabled)`).
+                .textSelection(.enabled)
+                .frame(maxHeight: .infinity)
+            DrawerStrip()
         }
     }
 
