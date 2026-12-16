@@ -22,9 +22,9 @@ struct SettingsView: View {
                 Text("Every theme has a light and a dark version; Mode picks which.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Wallpaper") {
-                WallpaperPicker()
-                Text("An image blended over the main window. Images live in ~/.config/devdeck/wallpapers; lower Strength if text gets hard to read.")
+            Section("Theme art") {
+                ThemeArtPicker()
+                Text("Shown in the bottom-right corner of the main pane for the theme above. A transparent PNG (a cut-out character) sits on the plain background; a photo fades in from the corner. Files live in ~/.config/devdeck/theme-art, named after the theme.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Plate") {
@@ -92,8 +92,8 @@ private struct ThemeGrid: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.1)))
                 HStack(spacing: 4) {
                     Text(p.title).font(.system(size: 12, weight: on ? .semibold : .regular))
-                    if p.decor != nil {
-                        Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(Theme.ink3).help("Draws a pattern over the window")
+                    if ThemeArt.file(for: p) != nil {
+                        Image(systemName: "photo").font(.system(size: 10)).foregroundStyle(Theme.ink3).help("Has theme art")
                     }
                     Spacer(minLength: 0)
                     if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }

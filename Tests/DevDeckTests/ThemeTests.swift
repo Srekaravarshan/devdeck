@@ -43,12 +43,4 @@ struct ThemeTests {
         }
     }
 
-    @Test func everyThemeButDefaultHasAPattern() {
-        #expect(Palette.allCases.filter { $0.decor == nil } == [.standard])
-    }
-
-    @Test func seededRandomRepeats() {
-        var a = SeededRandom(5), b = SeededRandom(5)
-        #expect((0..<10).map { _ in a.next() } == (0..<10).map { _ in b.next() })
-    }
 }

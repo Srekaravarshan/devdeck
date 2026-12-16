@@ -140,7 +140,7 @@ struct NotificationsView: View {
             .padding(Space.xl).frame(maxWidth: 900, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.page)
+        .background(Theme.pane)
         .onAppear { n.unread = 0 }
     }
 }

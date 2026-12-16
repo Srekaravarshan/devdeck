@@ -4,10 +4,9 @@ import SwiftUI
 // MARK: - Palettes and appearance
 
 /// Colour palette, picked in Settings › Appearance. `standard` is hand-tuned token by token; the rest are
-/// generated from a small `ThemeSeed` per mode (see `ThemeTokens`) and draw a pattern (see `Decor`).
+/// generated from a small `ThemeSeed` per mode (see `ThemeTokens`) and can show artwork (see `ThemeArt`).
 enum Palette: String, CaseIterable, Identifiable {
     case standard
-    // Themes with a pattern drawn over the main window (see `Decor`).
     case graffiti, blueprint, terminal, confetti, galaxy, japan, tokyo, paris, anime, thunder, kimono, racing
     var id: String { rawValue }
     var title: String { self == .standard ? "Default" : rawValue.capitalized }
@@ -65,14 +64,11 @@ enum Appearance {
 struct PaletteRoot: ViewModifier {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(AppearanceMode.key) private var mode = AppearanceMode.system.rawValue
-    /// Draw the wallpaper and the theme's pattern (graffiti, blueprint grid…) over this window.
-    var decor = false
+    @AppStorage(ThemeArt.revisionKey) private var artRevision = 0
 
     func body(content: Content) -> some View {
         content
-            .overlay { if decor { WallpaperLayer() } }
-            .overlay { if decor, let d = Palette(rawValue: palette)?.decor { DecorLayer(decor: d).allowsHitTesting(false) } }
-            .id(palette)
+            .id("\(palette)|\(artRevision)")
             .tint(Theme.accent)
             .onAppear { Appearance.apply() }
             .onChange(of: palette) { Appearance.apply() }
@@ -81,7 +77,7 @@ struct PaletteRoot: ViewModifier {
 }
 
 extension View {
-    func paletteRoot(decor: Bool = false) -> some View { modifier(PaletteRoot(decor: decor)) }
+    func paletteRoot() -> some View { modifier(PaletteRoot()) }
 }
 
 // MARK: - Tokens (palette × light / dark)
@@ -129,6 +125,8 @@ enum Theme {
     // v2 design tokens (component sheet, DevDeck v2)
     static let page = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page)
     static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side)
+    /// Background of the main pages: the page colour, or clear when the theme shows artwork behind them.
+    static var pane: Color { ThemeArt.isActive ? .clear : page }
     /// The far-left icon rail: the sidebar colour pushed further toward the accent.
     static let rail = Color(light: 0xD7E6F2, dark: 0x213447, \.rail)
     static let code = Color(light: 0xF7F6F3, dark: 0x232323, \.code)

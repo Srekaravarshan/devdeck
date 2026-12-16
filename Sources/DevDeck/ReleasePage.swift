@@ -38,7 +38,7 @@ struct ReleasePageView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 table(rows, total: rows.count).frame(maxHeight: .infinity)
             }
-            .background(Theme.page)
+            .background(Theme.pane)
             .navigationTitle(r.name ?? r.id)
             .task(id: id) { await loadPipelines(tickets.map(\.key)) }
             .sheet(item: $editing) { ReleaseEditSheet(editing: $0) }

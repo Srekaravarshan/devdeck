@@ -618,8 +618,8 @@ Sources/DevDeck/
   CheckoutView.swift     checkout pages: service rows, action bar, branch labels
   LogPane.swift          tabbed log pane
   Theme.swift            colors, status badges, icon buttons
-  Wallpaper.swift        wallpaper folder, picker and blended layer
-  ThemeExtras.swift      pattern themes: their colour seeds and the patterns DecorLayer draws
+  ThemeArt.swift         per-theme artwork: folder, picker, and the corner layer behind the main pages
+  ThemeExtras.swift      colour seeds for the generated themes
   HatchModels.swift      decodable hatch --json output
   HatchStore.swift       runs hatch, lazy per-page loading, jobs
   HatchViews.swift       Hatch pages (My work, ticket, squad lines, staging, workspaces, account)
@@ -662,7 +662,7 @@ A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To chang
 
 ## Appearance
 
-Settings (⌘,) › Appearance: **Theme** is a grid of 13 themes, each with a light and a dark version: **Default**, plus 12 pattern themes (✨) that draw a faint pattern over the main window: Graffiti (spray clouds, drips, tags), Blueprint (grid), Terminal (scanlines), Confetti, Galaxy (stars), Japan (seigaiha waves, rising sun), Tokyo (neon skyline), Paris (awning stripes, the tower), Anime (speed lines, halftone, petals), Thunder (gold scale triangles, lightning), Kimono (green checkerboard, hemp-leaf stars) and Racing (checkered band, speed streaks, tyre track). Patterns never take clicks. **Wallpaper** puts any image over the main window (blended: multiply in light mode, screen in dark, so text keeps its contrast) with Strength and Blur sliders; images live in `~/.config/devdeck/wallpapers/` and never go in the repo (`Wallpaper.swift`). **Mode** forces Light or Dark or follows the system; both apply at once. Every theme also colours the icon rail, the sidebar and the main pane apart. Default is tuned by hand; the others are mixed from a seed per mode in `ThemeSeed.extraSeeds` and drawn by `DecorLayer` (both in `ThemeExtras.swift`), and `ThemeTests` checks each keeps text readable. Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.
+Settings (⌘,) › Appearance: **Theme** is a grid of 13 themes, each with a light and a dark version: Default, Graffiti, Blueprint, Terminal, Confetti, Galaxy, Japan, Tokyo, Paris, Anime, Thunder, Kimono and Racing. Every theme colours the icon rail, the sidebar and the main pane apart. **Theme art** puts an image in the bottom-right corner of the main pane, behind the pages, on the theme's plain background: one file per theme in `~/.config/devdeck/theme-art/`, named after it (`tokyo.jpg`, `thunder.png`), never in the repo. A transparent PNG (a cut-out character) sits on the background as is; a photo fades in from the corner. Size and Opacity sliders; themes with art show a photo icon in the grid. With art set, the main pages and tables leave their background clear (`Theme.pane`). **Mode** forces Light or Dark or follows the system. Default is tuned by hand; the others are mixed from a seed per mode in `ThemeSeed.extraSeeds` (`ThemeExtras.swift`), and `ThemeTests` checks each keeps text readable. Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.
 
 ## Flock column
 

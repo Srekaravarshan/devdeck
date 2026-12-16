@@ -21,6 +21,8 @@ struct MainView: View {
                     .frame(maxHeight: .infinity)
                 DrawerStrip()
             }
+            // The theme's art sits behind the pages, which leave their background clear when it is set.
+            .background { ZStack { Theme.page; ThemeArtLayer() }.ignoresSafeArea() }
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
