@@ -6,6 +6,7 @@ import SwiftUI
 struct MainView: View {
     @EnvironmentObject private var store: ActionStore
     @State private var palette = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_PALETTE"] != nil
+    @State private var windowSize = CGSize.zero
 
     var body: some View {
         NavigationSplitView {
@@ -22,8 +23,12 @@ struct MainView: View {
                 DrawerStrip()
             }
             // Photo themes: the photo, blurred and tinted, behind the pages (which leave their background clear).
-            .background { PhotoBackdrop().ignoresSafeArea() }
+            .background { PhotoBackdrop(base: Theme.pageSolid, tint: true).ignoresSafeArea() }
         }
+        // The window size, so the sidebar and the main pane cut their part of one photo.
+        .background(GeometryReader { g in Color.clear.preference(key: WindowSizeKey.self, value: g.frame(in: .global).size) })
+        .onPreferenceChange(WindowSizeKey.self) { windowSize = $0 }
+        .environment(\.windowSize, windowSize)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 Button { store.goBack() } label: { Label("Back", systemImage: "chevron.left") }

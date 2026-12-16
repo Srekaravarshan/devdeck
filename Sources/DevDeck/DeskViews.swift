@@ -658,7 +658,7 @@ private struct DeskPage<Bar: View, Content: View>: View {
                 }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.window)
         .navigationTitle(title)
         .navigationSubtitle([subtitle, desk.exportedAt.map { "synced " + $0.formatted(.relative(presentation: .named)) }]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))

@@ -24,7 +24,7 @@ struct CheckoutView: View {
                 .fixedSize(horizontal: false, vertical: logHidden)
             if logHidden { Spacer(minLength: 0) }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.window)
         .background(shortcuts)
         .navigationTitle(title)
         .toolbar {

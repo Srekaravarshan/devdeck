@@ -53,7 +53,7 @@ struct OverviewView: View {
             .frame(maxWidth: 1100, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.window)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { startStopAll }
         }

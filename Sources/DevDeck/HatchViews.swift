@@ -344,7 +344,7 @@ struct HatchPage<Content: View, Tools: View>: View {
             HatchLogPane()
                 .fixedSize(horizontal: false, vertical: hatch.logTab == nil)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Theme.window)
         .navigationTitle(title)
         // Page actions as text, so they don't read as duplicates of the window's icon buttons.
         .toolbar { ToolbarItemGroup(placement: .primaryAction) { Group { tools }.labelStyle(.titleOnly) } }
@@ -478,7 +478,7 @@ struct HatchLogPane: View {
                 }
             }
             .padding(.horizontal, 10).frame(height: 38)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Theme.window)
             if let job = shown {
                 Divider()
                 LogLines(run: job, follow: $follow, filter: "", clearedThrough: -1)

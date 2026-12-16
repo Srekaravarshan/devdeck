@@ -65,6 +65,7 @@ struct PaletteRoot: ViewModifier {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(AppearanceMode.key) private var mode = AppearanceMode.system.rawValue
     @AppStorage(ThemeArt.revisionKey) private var artRevision = 0
+    @AppStorage(ThemeArt.photoKey) private var photoStrength = ThemeArt.defaultPhoto
 
     func body(content: Content) -> some View {
         content
@@ -73,6 +74,7 @@ struct PaletteRoot: ViewModifier {
             .onAppear { Appearance.apply() }
             .onChange(of: palette) { Appearance.apply() }
             .onChange(of: mode) { Appearance.apply() }
+            .onChange(of: photoStrength) { Appearance.apply() }   // frosted surfaces re-resolve their alpha
     }
 }
 
@@ -89,12 +91,14 @@ private func nsColor(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
 
 extension Color {
     /// `t`: the token in `ThemeTokens`, for the generated themes.
-    fileprivate init(light: UInt32, dark: UInt32, _ t: KeyPath<ThemeTokens, UInt32>) {
+    /// `frosted`: turns see-through (`ThemeArt.frostAlpha`) while the theme's photo is behind the window.
+    fileprivate init(light: UInt32, dark: UInt32, _ t: KeyPath<ThemeTokens, UInt32>, frosted: Bool = false) {
         self.init(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let a: CGFloat = frosted && ThemeArt.photoActive ? ThemeArt.frostAlpha : 1
             switch Palette.current {
-            case .standard: return nsColor(isDark ? dark : light)
-            case let p: return nsColor(ThemeTokens.of(p, dark: isDark)[keyPath: t])
+            case .standard: return nsColor(isDark ? dark : light, a)
+            case let p: return nsColor(ThemeTokens.of(p, dark: isDark)[keyPath: t], a)
             }
         })
     }
@@ -123,12 +127,16 @@ enum Theme {
     static let red = Color(light: 0xE03E3E, dark: 0xE5554F, \.red)
 
     // v2 design tokens (component sheet, DevDeck v2)
-    static let page = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page)
-    static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side)
+    static let page = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page, frosted: true)
+    /// The page colour, never see-through (the tint over a theme photo).
+    static let pageSolid = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page)
+    static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side, frosted: true)
     /// Background of the main pages: the page colour, or clear when the theme's photo shows blurred behind them.
     static var pane: Color { ThemeArt.photoActive ? .clear : page }
+    /// Pages that used the system window colour: unchanged normally, clear over a theme photo.
+    static var window: Color { ThemeArt.photoActive ? .clear : Color(nsColor: .windowBackgroundColor) }
     /// The far-left icon rail: the sidebar colour pushed further toward the accent.
-    static let rail = Color(light: 0xD7E6F2, dark: 0x213447, \.rail)
+    static let rail = Color(light: 0xD7E6F2, dark: 0x213447, \.rail, frosted: true)
     static let code = Color(light: 0xF7F6F3, dark: 0x232323, \.code)
     static let menu = Color(light: 0xFFFFFF, dark: 0x252525, \.menu)
     static let ctl = Color(light: 0xFFFFFF, dark: 0x252525, \.ctl)

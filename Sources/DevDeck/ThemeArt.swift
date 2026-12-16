@@ -60,8 +60,22 @@ enum ThemeArt {
     static var character: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? $0 : nil } }
     /// The current theme's art when it's a photo (no transparency).
     static var photo: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? nil : $0 } }
-    /// Whether the main pages leave their background clear for a photo.
-    static var photoActive: Bool { photo != nil }
+    private static var memo: (key: String, value: Bool)?
+    /// Whether a photo sits behind the window (pages go clear, surfaces frosted). Memoised per theme and
+    /// art change, since every colour resolve asks.
+    static var photoActive: Bool {
+        let k = "\(Palette.current.rawValue)|\(UserDefaults.standard.integer(forKey: revisionKey))"
+        if let m = memo, m.key == k { return m.value }
+        let v = photo != nil
+        memo = (k, v)
+        return v
+    }
+    /// How opaque frosted surfaces stay over a photo: the Photo slider's inverse.
+    static var frostAlpha: CGFloat {
+        let d = UserDefaults.standard
+        let strength = d.object(forKey: photoKey) == nil ? defaultPhoto : d.double(forKey: photoKey)
+        return CGFloat(min(max(1 - strength, 0.15), 0.9))
+    }
 
     static func hasAlpha(_ i: NSImage) -> Bool {
         i.representations.contains { ($0 as? NSBitmapImageRep)?.hasAlpha ?? $0.hasAlpha }
@@ -69,7 +83,7 @@ enum ThemeArt {
 
     /// Only the real folder touches settings (tests use a temporary one and must not write UserDefaults).
     private static func changed(_ dir: URL) {
-        cache.removeAll()
+        cache.removeAll(); memo = nil
         guard dir.standardizedFileURL == folder.standardizedFileURL else { return }
         let d = UserDefaults.standard
         d.set(d.integer(forKey: revisionKey) + 1, forKey: revisionKey)
@@ -100,25 +114,48 @@ struct ThemeArtLayer: View {
     }
 }
 
-/// The main pane's background: the plain page colour, or for a photo theme the photo blurred and tinted
-/// with the page colour so text stays readable.
+struct WindowSizeKey: PreferenceKey {
+    static let defaultValue = CGSize.zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+}
+
+private struct WindowSizeEnv: EnvironmentKey { static let defaultValue = CGSize.zero }
+extension EnvironmentValues {
+    /// The main window's content size, so each region can cut its part of one shared photo.
+    var windowSize: CGSize {
+        get { self[WindowSizeEnv.self] }
+        set { self[WindowSizeEnv.self] = newValue }
+    }
+}
+
+/// A region's background: `base` normally; for a photo theme, its part of the window-wide blurred photo
+/// (optionally tinted with `base` by the Photo slider). The sidebar and the main pane each draw one, aligned
+/// to the window so the photo reads as one image.
 struct PhotoBackdrop: View {
+    let base: Color
+    var tint = true
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
     @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
     @AppStorage(ThemeArt.photoKey) private var strength = ThemeArt.defaultPhoto
+    @Environment(\.windowSize) private var window
 
     var body: some View {
         ZStack {
-            Theme.page
+            base
             if let img = ThemeArt.photo {
                 GeometryReader { g in
+                    let f = g.frame(in: .global)
+                    let w = max(window.width, f.maxX), h = max(window.height, f.maxY)
                     Image(nsImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
+                        .frame(width: w, height: h)
+                        .clipped()
                         .blur(radius: blur, opaque: true)
+                        .offset(x: -f.minX, y: -f.minY)
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
                         .clipped()
                 }
-                Theme.page.opacity(1 - strength)
+                if tint { base.opacity(1 - strength) }
             }
         }
         .id("\(palette)|\(revision)")
