@@ -66,4 +66,17 @@ struct ThemeArtTests {
         #expect(t.image == 0.7 && t.blur == 5)
         #expect(t.darkness == 0)
     }
+
+    @Test func backgroundAndCharacterAreSeparateFiles() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: d) }
+        try Data().write(to: d.appendingPathComponent("thunder.jpg"))
+        try Data().write(to: d.appendingPathComponent("thunder-character.png"))
+        #expect(ThemeArt.file(for: .thunder, .background, in: d)?.lastPathComponent == "thunder.jpg")
+        #expect(ThemeArt.file(for: .thunder, .character, in: d)?.lastPathComponent == "thunder-character.png")
+        ThemeArt.remove(for: .thunder, .character, in: d)
+        #expect(ThemeArt.file(for: .thunder, .character, in: d) == nil)
+        #expect(ThemeArt.file(for: .thunder, .background, in: d) != nil)
+    }
 }

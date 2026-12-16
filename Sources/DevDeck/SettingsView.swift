@@ -24,7 +24,7 @@ struct SettingsView: View {
             }
             Section("Theme art") {
                 ThemeArtPicker()
-                Text("For the theme above. A transparent PNG (a cut-out character) stands at the bottom of the sidebar; a photo fills the main pane, blurred. Files live in ~/.config/devdeck/theme-art, named after the theme.")
+                Text("For the theme above: a background photo, blurred behind the window, and a character at the bottom of the sidebar. Use either or both. Files live in ~/.config/devdeck/theme-art, named after the theme.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Plate") {
@@ -92,7 +92,7 @@ private struct ThemeGrid: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.1)))
                 HStack(spacing: 4) {
                     Text(p.title).font(.system(size: 12, weight: on ? .semibold : .regular))
-                    if ThemeArt.file(for: p) != nil {
+                    if ArtKind.allCases.contains(where: { ThemeArt.file(for: p, $0) != nil }) {
                         Image(systemName: "photo").font(.system(size: 10)).foregroundStyle(Theme.ink3).help("Has theme art")
                     }
                     Spacer(minLength: 0)

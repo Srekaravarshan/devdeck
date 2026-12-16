@@ -7,9 +7,15 @@ import SwiftUI
 /// generated from a small `ThemeSeed` per mode (see `ThemeTokens`) and can show artwork (see `ThemeArt`).
 enum Palette: String, CaseIterable, Identifiable {
     case standard
-    case graffiti, blueprint, terminal, confetti, galaxy, japan, tokyo, paris, anime, thunder, kimono, racing
+    case graffiti, blueprint, terminal, confetti, galaxy, japan, tokyo, paris, anime, thunder, kimono, racing, tanjiro, gta
     var id: String { rawValue }
-    var title: String { self == .standard ? "Default" : rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .standard: "Default"
+        case .gta: "GTA"
+        default: rawValue.capitalized
+        }
+    }
     static let key = "appearance.palette"
     private static let override = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_COLORS"].flatMap(Palette.init(rawValue:))
     /// Read on every colour resolve, straight from the saved setting (UserDefaults keeps it in memory),

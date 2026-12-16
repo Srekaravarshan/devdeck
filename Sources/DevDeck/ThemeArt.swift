@@ -1,10 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Artwork for a theme. A transparent PNG (a cut-out character) stands at the bottom of the sidebar, behind the
-/// rows; a photo fills the main pane, blurred and tinted with the theme's page colour, behind the pages.
-/// One image per theme in `~/.config/devdeck/theme-art/`, named after the theme (`tokyo.jpg`, `thunder.png`…);
-/// never in the repo.
+/// The two pictures a theme can have: a background photo behind the whole window, and a character
+/// (a transparent PNG) standing at the bottom of the sidebar. A theme can have either, both or neither.
+enum ArtKind: String, CaseIterable {
+    case background, character
+    /// File-name suffix after the theme name: `tokyo.jpg`, `thunder-character.png`.
+    var suffix: String { self == .background ? "" : "-character" }
+    var title: String { self == .background ? "Background" : "Character" }
+}
+
+/// Artwork for a theme, in `~/.config/devdeck/theme-art/` (never in the repo): `<theme>.<ext>` is the background
+/// photo, blurred behind the window; `<theme>-character.<ext>` the character at the bottom of the sidebar.
 enum ThemeArt {
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
@@ -17,10 +24,10 @@ enum ThemeArt {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/devdeck/theme-art", isDirectory: true)
     }
 
-    /// The art file for a theme: `<theme>.<ext>` in `dir`, PNG first.
-    static func file(for p: Palette, in dir: URL = folder) -> URL? {
+    /// A theme's art file of one kind in `dir`, PNG first.
+    static func file(for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) -> URL? {
         for ext in imageTypes {
-            let u = dir.appendingPathComponent("\(p.rawValue).\(ext)")
+            let u = dir.appendingPathComponent("\(p.rawValue)\(kind.suffix).\(ext)")
             if FileManager.default.fileExists(atPath: u.path) { return u }
         }
         return nil
@@ -28,27 +35,27 @@ enum ThemeArt {
 
     /// Makes `source` the theme's art, replacing any earlier file for it.
     @discardableResult
-    static func set(_ source: URL, for p: Palette, in dir: URL = folder) -> Bool {
+    static func set(_ source: URL, for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) -> Bool {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let ext = source.pathExtension.lowercased()
         guard imageTypes.contains(ext) else { return false }
         let tmp = dir.appendingPathComponent(".\(UUID().uuidString).\(ext)")
         do { try fm.copyItem(at: source, to: tmp) } catch { return false }
-        remove(for: p, in: dir)
-        do { try fm.moveItem(at: tmp, to: dir.appendingPathComponent("\(p.rawValue).\(ext)")) } catch { return false }
+        remove(for: p, kind, in: dir)
+        do { try fm.moveItem(at: tmp, to: dir.appendingPathComponent("\(p.rawValue)\(kind.suffix).\(ext)")) } catch { return false }
         changed(dir)
         return true
     }
 
-    static func remove(for p: Palette, in dir: URL = folder) {
-        while let u = file(for: p, in: dir), (try? FileManager.default.removeItem(at: u)) != nil {}
+    static func remove(for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) {
+        while let u = file(for: p, kind, in: dir), (try? FileManager.default.removeItem(at: u)) != nil {}
         changed(dir)
     }
 
     private static var cache: [String: NSImage] = [:]
-    static func image(for p: Palette) -> NSImage? {
-        guard let u = file(for: p) else { return nil }
+    static func image(for p: Palette, _ kind: ArtKind = .background) -> NSImage? {
+        guard let u = file(for: p, kind) else { return nil }
         let k = u.path + "|\((try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0)"
         if let i = cache[k] { return i }
         guard let i = NSImage(contentsOf: u) else { return nil }
@@ -56,10 +63,10 @@ enum ThemeArt {
         return i
     }
 
-    /// The current theme's art when it's a character cut-out (has transparency).
-    static var character: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? $0 : nil } }
-    /// The current theme's art when it's a photo (no transparency).
-    static var photo: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? nil : $0 } }
+    /// The current theme's character, standing at the bottom of the sidebar.
+    static var character: NSImage? { image(for: .current, .character) }
+    /// The current theme's background photo, behind the whole window.
+    static var photo: NSImage? { image(for: .current, .background) }
     private static var memo: (key: String, value: Bool)?
     /// Whether a photo sits behind the window (pages go clear, surfaces frosted). Memoised per theme and
     /// art change, since every colour resolve asks.
@@ -195,33 +202,9 @@ struct ThemeArtPicker: View {
 
     var body: some View {
         let p = Palette(rawValue: palette) ?? .standard
-        let img = ThemeArt.image(for: p)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6).fill(Theme.page)
-                    if let img { Image(nsImage: img).resizable().scaledToFit().padding(4) }
-                    else { Text("No art").font(.system(size: 11)).foregroundStyle(Theme.ink3) }
-                }
-                .frame(width: 120, height: 72)
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.sep))
-                VStack(alignment: .leading, spacing: 6) {
-                    Button(img == nil ? "Choose Image…" : "Change Image…") { pick(p) }
-                    HStack {
-                        if img != nil { Button("Remove") { ThemeArt.remove(for: p) } }
-                        Button("Open Folder") {
-                            try? FileManager.default.createDirectory(at: ThemeArt.folder, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(ThemeArt.folder)
-                        }
-                    }
-                }
-            }
-            if let img, ThemeArt.hasAlpha(img) {
-                Text("Character: stands at the bottom of the sidebar.").font(.caption).foregroundStyle(.secondary)
-                LabeledContent("Size") { Slider(value: art.binding(\.size, for: p), in: 0.3...1) }
-                percentSlider("Opacity", art.binding(\.opacity, for: p), 0.1...1)
-            } else if img != nil {
-                Text("Photo: fills the main pane, blurred.").font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            slot(.background, p)
+            if ThemeArt.image(for: p, .background) != nil {
                 percentSlider("Image", art.binding(\.image, for: p), 0.05...1)
                 percentSlider("Blur", Binding(get: { art.tuning(for: p).blur / ThemeArt.maxBlur },
                                                 set: { art.set(\.blur, $0 * ThemeArt.maxBlur, for: p) }), 0...1)
@@ -229,8 +212,41 @@ struct ThemeArtPicker: View {
                 Text("Image: how much of the photo shows through the panels (lower is easier to read).")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Divider()
+            slot(.character, p)
+            if ThemeArt.image(for: p, .character) != nil {
+                LabeledContent("Size") { Slider(value: art.binding(\.size, for: p), in: 0.3...1) }
+                percentSlider("Opacity", art.binding(\.opacity, for: p), 0.1...1)
+            }
         }
         .id(revision)
+    }
+
+    /// One picture slot: thumbnail, what it does, Choose / Change, Remove, Open Folder.
+    private func slot(_ kind: ArtKind, _ p: Palette) -> some View {
+        let img = ThemeArt.image(for: p, kind)
+        return HStack(alignment: .center, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 6).fill(Theme.pageSolid)
+                if let img { Image(nsImage: img).resizable().scaledToFit().padding(4) }
+                else { Text("None").font(.system(size: 11)).foregroundStyle(Theme.ink3) }
+            }
+            .frame(width: 120, height: 72)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.sep))
+            VStack(alignment: .leading, spacing: 6) {
+                Text(kind.title).font(.headline)
+                Text(kind == .background ? "Blurred behind the whole window." : "Stands at the bottom of the sidebar. A transparent PNG works best.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button(img == nil ? "Choose…" : "Change…") { pick(p, kind) }
+                    if img != nil { Button("Remove") { ThemeArt.remove(for: p, kind) } }
+                    Button("Open Folder") {
+                        try? FileManager.default.createDirectory(at: ThemeArt.folder, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(ThemeArt.folder)
+                    }
+                }
+            }
+        }
     }
 
     /// A slider with its value as a percentage beside it.
@@ -243,10 +259,11 @@ struct ThemeArtPicker: View {
         }
     }
 
-    private func pick(_ p: Palette) {
+    private func pick(_ p: Palette, _ kind: ArtKind) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.message = "Pick art for the \(p.title) theme. A transparent PNG works best."
-        if panel.runModal() == .OK, let u = panel.url { ThemeArt.set(u, for: p) }
+        panel.message = kind == .background ? "Pick a background photo for the \(p.title) theme."
+                                            : "Pick a character for the \(p.title) theme. A transparent PNG works best."
+        if panel.runModal() == .OK, let u = panel.url { ThemeArt.set(u, for: p, kind) }
     }
 }
