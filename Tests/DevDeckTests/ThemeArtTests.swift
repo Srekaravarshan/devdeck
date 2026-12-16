@@ -59,4 +59,11 @@ struct ThemeArtTests {
         #expect(reloaded.tuning(for: .tokyo).blur == 4)
         #expect(reloaded.tuning(for: .paris).image == 0.8)
     }
+
+    @Test func olderSavedTuningDecodesWithNewFieldDefaults() throws {
+        let old = Data(#"{"image":0.7,"blur":5,"size":0.5,"opacity":0.8}"#.utf8)
+        let t = try JSONDecoder().decode(ArtTuning.self, from: old)
+        #expect(t.image == 0.7 && t.blur == 5)
+        #expect(t.darkness == 0)
+    }
 }

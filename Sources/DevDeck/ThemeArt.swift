@@ -92,6 +92,20 @@ enum ThemeArt {
 struct ArtTuning: Codable, Equatable {
     var image = ThemeArt.defaultPhoto, blur = ThemeArt.defaultBlur
     var size = ThemeArt.defaultSize, opacity = ThemeArt.defaultOpacity
+    /// How much the photo is darkened, 0 (as is) … 0.9.
+    var darkness = 0.0
+
+    init() {}
+    /// Settings saved before a field existed decode with that field's default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ArtTuning()
+        image = try c.decodeIfPresent(Double.self, forKey: .image) ?? d.image
+        blur = try c.decodeIfPresent(Double.self, forKey: .blur) ?? d.blur
+        size = try c.decodeIfPresent(Double.self, forKey: .size) ?? d.size
+        opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? d.opacity
+        darkness = try c.decodeIfPresent(Double.self, forKey: .darkness) ?? d.darkness
+    }
 }
 
 /// Each theme's own art tuning, kept in UserDefaults (`appearance.artTuning`, JSON keyed by theme), so switching
@@ -154,7 +168,7 @@ struct PhotoBackdrop: View {
     @ObservedObject private var art = ArtSettings.shared
 
     var body: some View {
-        let blur = art.current.blur
+        let blur = art.current.blur, darkness = art.current.darkness
         GeometryReader { g in
             ZStack {
                 Theme.rail
@@ -163,6 +177,7 @@ struct PhotoBackdrop: View {
                         .frame(width: g.size.width, height: g.size.height)
                         .clipped()
                         .blur(radius: blur, opaque: true)
+                    Color.black.opacity(darkness)
                 }
             }
         }
@@ -210,6 +225,7 @@ struct ThemeArtPicker: View {
                 percentSlider("Image", art.binding(\.image, for: p), 0.05...1)
                 percentSlider("Blur", Binding(get: { art.tuning(for: p).blur / ThemeArt.maxBlur },
                                                 set: { art.set(\.blur, $0 * ThemeArt.maxBlur, for: p) }), 0...1)
+                percentSlider("Darkness", art.binding(\.darkness, for: p), 0...0.9)
                 Text("Image: how much of the photo shows through the panels (lower is easier to read).")
                     .font(.caption).foregroundStyle(.secondary)
             }
