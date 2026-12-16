@@ -493,6 +493,15 @@ extension DeskStore {
             for (k, t) in testing.sorted(by: { $0.key < $1.key }) where [t.area, t.effort, t.setup, t.fix, t.fixNote].contains(where: { $0 != nil }) { add(k) }
         }
         for (_, t) in liveReleaseTickets { add(t.key) }
+        // A bug stays in the pool until Jira closes it, even after its release's cutoff has passed
+        // (a release that slips past its cutoff still carries open bugs).
+        let closed = ["done", "closed", "cancelled", "canceled", "resolved", "rejected", "won't do", "duplicate"]
+        for r in releases {
+            for t in r.tickets ?? [] where (t.type ?? "Bug").localizedCaseInsensitiveContains("bug") {
+                let s = (t.jiraStatus ?? "").lowercased()
+                if !closed.contains(s) { add(t.key) }
+            }
+        }
         return keys.map { ticket($0, triage: triage) }
     }
 
