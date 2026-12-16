@@ -12,7 +12,7 @@ struct DevDeckApp: App {
                 .environmentObject(store)
                 .environmentObject(store.hatch)
                 .frame(minWidth: 820, minHeight: 480)
-                .paletteRoot()
+                .paletteRoot(decor: true)
                 .onAppear { appDelegate.store = store }
         }
         .commands {

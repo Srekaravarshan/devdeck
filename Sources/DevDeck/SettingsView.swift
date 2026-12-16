@@ -87,6 +87,9 @@ private struct ThemeGrid: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.black.opacity(0.1)))
                 HStack(spacing: 4) {
                     Text(p.title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                    if p.decor != nil {
+                        Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(Theme.ink3).help("Draws a pattern over the window")
+                    }
                     Spacer(minLength: 0)
                     if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent) }
                 }

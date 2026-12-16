@@ -8,6 +8,9 @@ import SwiftUI
 /// generated from a small `ThemeSeed` per mode, see `ThemeTokens`.
 enum Palette: String, CaseIterable, Identifiable {
     case standard, dusk, ocean, forest, sakura, lavender, sandstone, mint, ember, nord, solarized
+    case midnight, sunset, citrus, ruby, cobalt, sepia, mono, neon, aqua, slate, olive, peach, aurora, coffee
+    // Themes with a pattern drawn over the window (see `Decor`).
+    case graffiti, blueprint, terminal, confetti, galaxy
     var id: String { rawValue }
     var title: String { self == .standard ? "Default" : rawValue.capitalized }
     static let key = "appearance.palette"
@@ -65,9 +68,12 @@ enum Appearance {
 struct PaletteRoot: ViewModifier {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(AppearanceMode.key) private var mode = AppearanceMode.system.rawValue
+    /// Draw the theme's pattern (graffiti, blueprint grid…) over this window.
+    var decor = false
 
     func body(content: Content) -> some View {
         content
+            .overlay { if decor, let d = Palette(rawValue: palette)?.decor { DecorLayer(decor: d).allowsHitTesting(false) } }
             .id(palette)
             .tint(Theme.accent)
             .onAppear { Appearance.apply() }
@@ -77,7 +83,7 @@ struct PaletteRoot: ViewModifier {
 }
 
 extension View {
-    func paletteRoot() -> some View { modifier(PaletteRoot()) }
+    func paletteRoot(decor: Bool = false) -> some View { modifier(PaletteRoot(decor: decor)) }
 }
 
 // MARK: - Tokens (palette × light / dark)
@@ -208,7 +214,9 @@ struct ThemeSeed {
     var page, side, ink, accent: UInt32
     var green, orange, red, blue, yellow, purple, pink, grey: UInt32
 
-    static let seeds: [Palette: (light: ThemeSeed, dark: ThemeSeed)] = [
+    static let seeds = baseSeeds.merging(extraSeeds) { a, _ in a }
+
+    private static let baseSeeds: [Palette: (light: ThemeSeed, dark: ThemeSeed)] = [
         .ocean: (ThemeSeed(page: 0xF6FAFC, side: 0xE9F1F5, ink: 0x1F3440, accent: 0x1F7A99, green: 0x2E8B6E, orange: 0xD9822B, red: 0xD2505A,
                            blue: 0x2F74B5, yellow: 0xB8920F, purple: 0x6E5BB8, pink: 0xC2508A, grey: 0x8A9AA3),
                  ThemeSeed(page: 0x0F1A20, side: 0x14222A, ink: 0xDCE8EE, accent: 0x4FB3D4, green: 0x5CC39A, orange: 0xE89B55, red: 0xEC7A80,
