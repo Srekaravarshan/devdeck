@@ -5,7 +5,8 @@ import SwiftUI
 
 struct MainView: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
+    @ObservedObject private var art = ArtSettings.shared
+    @AppStorage(Palette.key) private var paletteName = Palette.standard.rawValue
     @State private var palette = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_PALETTE"] != nil
 
     var body: some View {
@@ -55,11 +56,11 @@ struct MainView: View {
                 HStack(spacing: Self.gap) {
                     SidebarView()
                         .frame(width: 248)
-                        .background(photo ? Theme.sideSolid.opacity(ThemeArt.panelTint(image)) : Theme.side)
+                        .background(photo ? Theme.sideSolid.opacity(ThemeArt.panelTint(art.current.image)) : Theme.side)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
                     detailColumn
-                        .background(photo ? Theme.pageSolid.opacity(ThemeArt.panelTint(image)) : Theme.page)
+                        .background(photo ? Theme.pageSolid.opacity(ThemeArt.panelTint(art.current.image)) : Theme.page)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
                 }
@@ -126,7 +127,6 @@ struct MainView: View {
 /// Shell loading lives in the page (not a sidebar footer): actions stay disabled until the login shell's env is captured.
 private struct ShellBanner: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
     @State private var dismissed = false
 
     var body: some View {
@@ -143,7 +143,6 @@ private struct ShellBanner: View {
 
 private struct EmptyState: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
 
     var body: some View {
         VStack(spacing: 12) {
@@ -171,7 +170,6 @@ private struct EmptyState: View {
 
 struct MenuBarPanel: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var desk = DeskStore.shared
     @ObservedObject private var plate = PlateStore.shared
@@ -266,7 +264,6 @@ struct MenuBarPanel: View {
 
 private struct MenuViewRow: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
     let view: ViewSpec
     let open: () -> Void
 
@@ -291,7 +288,6 @@ private struct MenuViewRow: View {
 
 private struct MenuActionRow: View {
     @EnvironmentObject private var store: ActionStore
-    @AppStorage(ThemeArt.photoKey) private var image = ThemeArt.defaultPhoto
     let action: ActionDef
     let open: () -> Void
 

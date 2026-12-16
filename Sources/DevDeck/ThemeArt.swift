@@ -6,8 +6,6 @@ import SwiftUI
 /// One image per theme in `~/.config/devdeck/theme-art/`, named after the theme (`tokyo.jpg`, `thunder.png`…);
 /// never in the repo.
 enum ThemeArt {
-    static let sizeKey = "appearance.artSize", opacityKey = "appearance.artOpacity"
-    static let blurKey = "appearance.artBlur", photoKey = "appearance.artPhotoStrength"
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
     static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 10.0, defaultPhoto = 0.25
@@ -90,14 +88,49 @@ enum ThemeArt {
     }
 }
 
+/// Image, blur, size and opacity for one theme's art.
+struct ArtTuning: Codable, Equatable {
+    var image = ThemeArt.defaultPhoto, blur = ThemeArt.defaultBlur
+    var size = ThemeArt.defaultSize, opacity = ThemeArt.defaultOpacity
+}
+
+/// Each theme's own art tuning, kept in UserDefaults (`appearance.artTuning`, JSON keyed by theme), so switching
+/// away and back brings a theme's settings back. A theme never tuned starts from the defaults.
+final class ArtSettings: ObservableObject {
+    static let shared = ArtSettings()
+    static let key = "appearance.artTuning"
+    private let defaults: UserDefaults
+    @Published private(set) var all: [String: ArtTuning]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        all = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: ArtTuning].self, from: $0) } ?? [:]
+    }
+
+    func tuning(for p: Palette) -> ArtTuning { all[p.rawValue] ?? ArtTuning() }
+    var current: ArtTuning { tuning(for: .current) }
+
+    func set<V>(_ path: WritableKeyPath<ArtTuning, V>, _ value: V, for p: Palette) {
+        var t = tuning(for: p)
+        t[keyPath: path] = value
+        all[p.rawValue] = t
+        if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.key) }
+    }
+
+    /// A binding to one setting of one theme, for the Settings sliders.
+    func binding(_ path: WritableKeyPath<ArtTuning, Double>, for p: Palette) -> Binding<Double> {
+        Binding(get: { self.tuning(for: p)[keyPath: path] }, set: { self.set(path, $0, for: p) })
+    }
+}
+
 /// A character cut-out at the bottom of the sidebar list, nudged right so it leans on the window edge. Never takes clicks.
 struct ThemeArtLayer: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
-    @AppStorage(ThemeArt.sizeKey) private var size = ThemeArt.defaultSize
-    @AppStorage(ThemeArt.opacityKey) private var opacity = ThemeArt.defaultOpacity
+    @ObservedObject private var art = ArtSettings.shared
 
     var body: some View {
+        let size = art.current.size, opacity = art.current.opacity
         if let img = ThemeArt.character {
             GeometryReader { g in
                 Image(nsImage: img).resizable().scaledToFit()
@@ -118,9 +151,10 @@ struct ThemeArtLayer: View {
 struct PhotoBackdrop: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
-    @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
+    @ObservedObject private var art = ArtSettings.shared
 
     var body: some View {
+        let blur = art.current.blur
         GeometryReader { g in
             ZStack {
                 Theme.rail
@@ -142,10 +176,7 @@ struct PhotoBackdrop: View {
 struct ThemeArtPicker: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
-    @AppStorage(ThemeArt.sizeKey) private var size = ThemeArt.defaultSize
-    @AppStorage(ThemeArt.opacityKey) private var opacity = ThemeArt.defaultOpacity
-    @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
-    @AppStorage(ThemeArt.photoKey) private var strength = ThemeArt.defaultPhoto
+    @ObservedObject private var art = ArtSettings.shared
 
     var body: some View {
         let p = Palette(rawValue: palette) ?? .standard
@@ -172,12 +203,13 @@ struct ThemeArtPicker: View {
             }
             if let img, ThemeArt.hasAlpha(img) {
                 Text("Character: stands at the bottom of the sidebar.").font(.caption).foregroundStyle(.secondary)
-                LabeledContent("Size") { Slider(value: $size, in: 0.3...1) }
-                percentSlider("Opacity", $opacity, 0.1...1)
+                LabeledContent("Size") { Slider(value: art.binding(\.size, for: p), in: 0.3...1) }
+                percentSlider("Opacity", art.binding(\.opacity, for: p), 0.1...1)
             } else if img != nil {
                 Text("Photo: fills the main pane, blurred.").font(.caption).foregroundStyle(.secondary)
-                percentSlider("Image", $strength, 0.05...1)
-                percentSlider("Blur", Binding(get: { blur / ThemeArt.maxBlur }, set: { blur = $0 * ThemeArt.maxBlur }), 0...1)
+                percentSlider("Image", art.binding(\.image, for: p), 0.05...1)
+                percentSlider("Blur", Binding(get: { art.tuning(for: p).blur / ThemeArt.maxBlur },
+                                                set: { art.set(\.blur, $0 * ThemeArt.maxBlur, for: p) }), 0...1)
                 Text("Image: how much of the photo shows through the panels (lower is easier to read).")
                     .font(.caption).foregroundStyle(.secondary)
             }

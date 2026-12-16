@@ -44,4 +44,19 @@ struct ThemeArtTests {
         #expect(ThemeArt.panelTint(1) == 0.08)
         #expect(ThemeArt.panelTint(0) == 0.95)
     }
+
+    @Test func tuningIsKeptPerThemeAndSurvivesReload() throws {
+        let suite = "devdeck.tests.\(UUID().uuidString)"
+        let d = try #require(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let a = ArtSettings(defaults: d)
+        a.set(\.blur, 4, for: .tokyo)
+        a.set(\.image, 0.8, for: .paris)
+        #expect(a.tuning(for: .tokyo).blur == 4)
+        #expect(a.tuning(for: .tokyo).image == ThemeArt.defaultPhoto)
+        #expect(a.tuning(for: .galaxy) == ArtTuning())
+        let reloaded = ArtSettings(defaults: d)
+        #expect(reloaded.tuning(for: .tokyo).blur == 4)
+        #expect(reloaded.tuning(for: .paris).image == 0.8)
+    }
 }
