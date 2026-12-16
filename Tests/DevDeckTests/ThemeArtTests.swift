@@ -21,14 +21,17 @@ struct ThemeArtTests {
         #expect(ThemeArt.file(for: .paris, in: d) == nil)
     }
 
-    @Test func setReplacesEveryEarlierFileForTheTheme() throws {
+    @Test func setReplacesTheShownFileForTheTheme() throws {
         let d = try tempDir(), src = try tempDir()
         defer { try? FileManager.default.removeItem(at: d); try? FileManager.default.removeItem(at: src) }
         touch(d.appendingPathComponent("thunder.jpg")); touch(d.appendingPathComponent("thunder.png"))
         touch(d.appendingPathComponent("tokyo.jpg"))
         let pick = src.appendingPathComponent("my art.PNG"); touch(pick)
         #expect(ThemeArt.set(pick, for: .thunder, in: d))
-        let names = try FileManager.default.contentsOfDirectory(atPath: d.path).sorted()
+        var isDir: ObjCBool = false
+        let names = try FileManager.default.contentsOfDirectory(atPath: d.path)
+            .filter { FileManager.default.fileExists(atPath: d.appendingPathComponent($0).path, isDirectory: &isDir) && !isDir.boolValue }
+            .sorted()
         #expect(names == ["thunder.png", "tokyo.jpg"])
     }
 
@@ -78,5 +81,26 @@ struct ThemeArtTests {
         ThemeArt.remove(for: .thunder, .character, in: d)
         #expect(ThemeArt.file(for: .thunder, .character, in: d) == nil)
         #expect(ThemeArt.file(for: .thunder, .background, in: d) != nil)
+    }
+
+    @Test func choicesKeepEveryImageAndSelectSwapsTheShownOne() throws {
+        let d = try tempDir(), src = try tempDir()
+        defer { try? FileManager.default.removeItem(at: d); try? FileManager.default.removeItem(at: src) }
+        try Data([1]).write(to: d.appendingPathComponent("tanjiro-character.png"))      // from before choices
+        let a = src.appendingPathComponent("sword.png"); try Data([2]).write(to: a)
+        let b = src.appendingPathComponent("bowl.png"); try Data([3]).write(to: b)
+        #expect(ThemeArt.set(a, for: .tanjiro, .character, in: d))
+        #expect(ThemeArt.set(b, for: .tanjiro, .character, in: d))
+        let all = ThemeArt.choices(for: .tanjiro, .character, in: d)
+        #expect(all.count == 3)                                                          // original + sword + bowl
+        let shown = try #require(ThemeArt.file(for: .tanjiro, .character, in: d))
+        #expect(try Data(contentsOf: shown) == Data([3]))
+        let sword = try #require(all.first { $0.lastPathComponent == "sword.png" })
+        #expect(ThemeArt.select(sword, for: .tanjiro, .character, in: d))
+        #expect(try Data(contentsOf: try #require(ThemeArt.file(for: .tanjiro, .character, in: d))) == Data([2]))
+        #expect(ThemeArt.selected(for: .tanjiro, .character, in: d)?.lastPathComponent == "sword.png")
+        ThemeArt.remove(for: .tanjiro, .character, in: d)
+        #expect(ThemeArt.choices(for: .tanjiro, .character, in: d).count == 2)
+        #expect(ThemeArt.file(for: .tanjiro, .character, in: d) != nil)
     }
 }

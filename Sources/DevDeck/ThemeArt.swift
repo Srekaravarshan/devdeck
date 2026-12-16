@@ -33,24 +33,85 @@ enum ThemeArt {
         return nil
     }
 
-    /// Makes `source` the theme's art, replacing any earlier file for it.
+    // Every image a theme has had of a kind is kept in `<theme>/<kind>/` (its choices); the chosen one is also
+    // copied to the flat `<theme><suffix>.<ext>` file the app draws, and named in `<theme>/<kind>/.selected`.
+
+    static func library(for p: Palette, _ kind: ArtKind, in dir: URL = folder) -> URL {
+        dir.appendingPathComponent(p.rawValue, isDirectory: true).appendingPathComponent(kind.rawValue, isDirectory: true)
+    }
+
+    /// The theme's choices of one kind, oldest first. A flat file from before choices existed is adopted
+    /// into the library first, so it stays selectable.
+    static func choices(for p: Palette, _ kind: ArtKind, in dir: URL = folder) -> [URL] {
+        let lib = library(for: p, kind, in: dir), fm = FileManager.default
+        if selected(for: p, kind, in: dir) == nil, let flat = file(for: p, kind, in: dir) {
+            try? fm.createDirectory(at: lib, withIntermediateDirectories: true)
+            let copy = lib.appendingPathComponent("original.\(flat.pathExtension.lowercased())")
+            if (try? fm.copyItem(at: flat, to: copy)) != nil { writeSelected(copy, p, kind, dir) }
+        }
+        let items = (try? fm.contentsOfDirectory(at: lib, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        return items.filter { imageTypes.contains($0.pathExtension.lowercased()) }
+            .sorted { a, b in
+                let da = (try? a.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                let db = (try? b.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+                return da == db ? a.lastPathComponent < b.lastPathComponent : da < db
+            }
+    }
+
+    /// The chosen library image, if any.
+    static func selected(for p: Palette, _ kind: ArtKind, in dir: URL = folder) -> URL? {
+        let marker = library(for: p, kind, in: dir).appendingPathComponent(".selected")
+        guard let name = try? String(contentsOf: marker, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        let u = library(for: p, kind, in: dir).appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
+
+    private static func writeSelected(_ u: URL, _ p: Palette, _ kind: ArtKind, _ dir: URL) {
+        try? u.lastPathComponent.write(to: library(for: p, kind, in: dir).appendingPathComponent(".selected"),
+                                       atomically: true, encoding: .utf8)
+    }
+
+    /// Makes a library image the one the theme shows.
     @discardableResult
-    static func set(_ source: URL, for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) -> Bool {
-        let fm = FileManager.default
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let ext = source.pathExtension.lowercased()
-        guard imageTypes.contains(ext) else { return false }
+    static func select(_ choice: URL, for p: Palette, _ kind: ArtKind, in dir: URL = folder) -> Bool {
+        let fm = FileManager.default, ext = choice.pathExtension.lowercased()
         let tmp = dir.appendingPathComponent(".\(UUID().uuidString).\(ext)")
-        do { try fm.copyItem(at: source, to: tmp) } catch { return false }
-        remove(for: p, kind, in: dir)
+        do { try fm.copyItem(at: choice, to: tmp) } catch { return false }
+        while let u = file(for: p, kind, in: dir), (try? fm.removeItem(at: u)) != nil {}
         do { try fm.moveItem(at: tmp, to: dir.appendingPathComponent("\(p.rawValue)\(kind.suffix).\(ext)")) } catch { return false }
+        writeSelected(choice, p, kind, dir)
         changed(dir)
         return true
     }
 
+    /// Adds `source` to the theme's choices and shows it.
+    @discardableResult
+    static func set(_ source: URL, for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) -> Bool {
+        let fm = FileManager.default
+        let ext = source.pathExtension.lowercased()
+        guard imageTypes.contains(ext) else { return false }
+        _ = choices(for: p, kind, in: dir)          // adopt an older flat file before it's replaced
+        let lib = library(for: p, kind, in: dir)
+        try? fm.createDirectory(at: lib, withIntermediateDirectories: true)
+        let base = source.deletingPathExtension().lastPathComponent
+        var dest = lib.appendingPathComponent("\(base).\(ext)"), n = 2
+        while fm.fileExists(atPath: dest.path) { dest = lib.appendingPathComponent("\(base) \(n).\(ext)"); n += 1 }
+        do { try fm.copyItem(at: source, to: dest) } catch { return false }
+        return select(dest, for: p, kind, in: dir)
+    }
+
+    /// Deletes the chosen image from the theme's choices; the newest remaining one is shown, or none.
     static func remove(for p: Palette, _ kind: ArtKind = .background, in dir: URL = folder) {
-        while let u = file(for: p, kind, in: dir), (try? FileManager.default.removeItem(at: u)) != nil {}
-        changed(dir)
+        let fm = FileManager.default
+        if let sel = selected(for: p, kind, in: dir) { try? fm.removeItem(at: sel) }
+        while let u = file(for: p, kind, in: dir), (try? fm.removeItem(at: u)) != nil {}
+        try? fm.removeItem(at: library(for: p, kind, in: dir).appendingPathComponent(".selected"))
+        let rest = ((try? fm.contentsOfDirectory(at: library(for: p, kind, in: dir), includingPropertiesForKeys: nil)) ?? [])
+            .filter { imageTypes.contains($0.pathExtension.lowercased()) }
+        if let next = rest.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).last {
+            select(next, for: p, kind, in: dir)
+        } else { changed(dir) }
     }
 
     private static var cache: [String: NSImage] = [:]
@@ -204,6 +265,7 @@ struct ThemeArtPicker: View {
         let p = Palette(rawValue: palette) ?? .standard
         VStack(alignment: .leading, spacing: 16) {
             slot(.background, p)
+            choiceStrip(.background, p)
             if ThemeArt.image(for: p, .background) != nil {
                 percentSlider("Image", art.binding(\.image, for: p), 0.05...1)
                 percentSlider("Blur", Binding(get: { art.tuning(for: p).blur / ThemeArt.maxBlur },
@@ -214,12 +276,45 @@ struct ThemeArtPicker: View {
             }
             Divider()
             slot(.character, p)
+            choiceStrip(.character, p)
             if ThemeArt.image(for: p, .character) != nil {
                 LabeledContent("Size") { Slider(value: art.binding(\.size, for: p), in: 0.3...1) }
                 percentSlider("Opacity", art.binding(\.opacity, for: p), 0.1...1)
             }
         }
         .id(revision)
+    }
+
+    /// When a theme has more than one image of a kind: their thumbnails as a radio list; click one to show it.
+    @ViewBuilder private func choiceStrip(_ kind: ArtKind, _ p: Palette) -> some View {
+        let items = ThemeArt.choices(for: p, kind)
+        if items.count > 1 {
+            let sel = ThemeArt.selected(for: p, kind)?.standardizedFileURL
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(items, id: \.self) { u in
+                        let on = u.standardizedFileURL == sel
+                        Button { ThemeArt.select(u, for: p, kind) } label: {
+                            VStack(spacing: 4) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 6).fill(Theme.pageSolid)
+                                    if let img = NSImage(contentsOf: u) { Image(nsImage: img).resizable().scaledToFit().padding(3) }
+                                }
+                                .frame(width: 76, height: 52)
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Theme.accent : Theme.sep, lineWidth: on ? 2 : 1))
+                                Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                                    .foregroundStyle(on ? Theme.accent : Theme.ink3)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help(u.deletingPathExtension().lastPathComponent)
+                        .accessibilityLabel("\(kind.title) \(u.deletingPathExtension().lastPathComponent)")
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
     }
 
     /// One picture slot: thumbnail, what it does, Choose / Change, Remove, Open Folder.
@@ -238,7 +333,7 @@ struct ThemeArtPicker: View {
                 Text(kind == .background ? "Blurred behind the whole window." : "Stands at the bottom of the sidebar. A transparent PNG works best.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button(img == nil ? "Choose…" : "Change…") { pick(p, kind) }
+                    Button(img == nil ? "Choose…" : "Add…") { pick(p, kind) }
                     if img != nil { Button("Remove") { ThemeArt.remove(for: p, kind) } }
                     Button("Open Folder") {
                         try? FileManager.default.createDirectory(at: ThemeArt.folder, withIntermediateDirectories: true)
