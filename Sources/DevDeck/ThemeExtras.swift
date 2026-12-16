@@ -12,34 +12,6 @@ private func seed(_ page: UInt32, _ side: UInt32, _ ink: UInt32, _ accent: UInt3
 extension ThemeSeed {
     /// Arguments: page, side, ink, accent, then green, orange, red, blue, yellow, purple, pink, grey.
     static let extraSeeds: [Palette: (light: ThemeSeed, dark: ThemeSeed)] = [
-        .midnight: (seed(0xF5F7FB, 0xE8ECF5, 0x1C2333, 0x3B5BDB, 0x2F8F62, 0xD27A2C, 0xCC4452, 0x3B6FD0, 0xB08C14, 0x6F55C9, 0xC2508E, 0x8A93A6),
-                    seed(0x0B1020, 0x10172B, 0xDDE3F5, 0x7C9CFF, 0x63CE97, 0xEBA15C, 0xF07A86, 0x7BA7FF, 0xE6C65E, 0xB19BFF, 0xF08FC2, 0x7A839A)),
-        .sunset: (seed(0xFFF7F0, 0xFCE6D6, 0x3B2422, 0xE0533D, 0x5A8F4E, 0xE58A2B, 0xC8333A, 0x3F74B0, 0xB98C12, 0x8A4FA6, 0xD04C82, 0xA08E88),
-                  seed(0x1F1416, 0x2A1A1D, 0xF5E1DA, 0xFF7A59, 0x93CC84, 0xFFA552, 0xFF6B6B, 0x86AEE6, 0xF0C75A, 0xC89BE6, 0xFF8CB8, 0x9C8783)),
-        .citrus: (seed(0xFCFDF2, 0xF1F5D8, 0x2F3318, 0x7FA31A, 0x4E9A2E, 0xE08A16, 0xCC4038, 0x3878A8, 0xC09A00, 0x7A58A8, 0xC2508A, 0x969A80),
-                  seed(0x171A0E, 0x1E2212, 0xE8EED0, 0xC4E04A, 0x9BDB6A, 0xF5AE4A, 0xF27A6E, 0x7FB4DE, 0xF2D649, 0xBDA2E0, 0xEE95BE, 0x8E937A)),
-        .ruby: (seed(0xFFF7F8, 0xF8E3E7, 0x3A1C24, 0xB3123A, 0x3F8A5E, 0xD07A30, 0xC0182F, 0x3C6FB0, 0xAC8616, 0x7E4CA8, 0xC23E82, 0xA08A90),
-                seed(0x1C0F13, 0x26141A, 0xF3DDE3, 0xF0567A, 0x7FC79C, 0xEBA067, 0xFF5C6E, 0x86ABE6, 0xE6C468, 0xC59CE8, 0xF58DC0, 0x98828A)),
-        .cobalt: (seed(0xF4F8FF, 0xE2ECFC, 0x15233F, 0x0F5BD8, 0x22905E, 0xD9802A, 0xD03A48, 0x0F5BD8, 0xB08A0C, 0x6A4FCC, 0xC2468E, 0x8592A8),
-                  seed(0x0A1428, 0x0F1C36, 0xD8E4FA, 0x4D8DFF, 0x5BD39A, 0xF2A55A, 0xF77682, 0x6FA6FF, 0xF0CE5A, 0xA894FF, 0xF08BC6, 0x7887A0)),
-        .sepia: (seed(0xF8F1E3, 0xEDE1C8, 0x3B2E1E, 0x8A5A2B, 0x5E7F3A, 0xB86A22, 0xA8402E, 0x4A6A84, 0x9C7C14, 0x765A82, 0xA0526E, 0x9A8C74),
-                 seed(0x1E1912, 0x272017, 0xE9DDC6, 0xD19A5E, 0xA7BE7E, 0xE0A160, 0xE07E68, 0x8EAEC4, 0xDBBF68, 0xB8A0C2, 0xD999B0, 0x938874)),
-        .mono: (seed(0xFFFFFF, 0xF2F2F2, 0x111111, 0x333333, 0x3E7D52, 0xB8742E, 0xB8403F, 0x41689A, 0x9A8220, 0x6E5C96, 0xA05478, 0x8C8C8C),
-                seed(0x121212, 0x1A1A1A, 0xEDEDED, 0xE0E0E0, 0x86C29A, 0xDDA46C, 0xE5827F, 0x8FAFD8, 0xD8C26E, 0xB3A4D8, 0xD898B6, 0x8A8A8A)),
-        .neon: (seed(0xF7F5FF, 0xECE8FF, 0x1E1636, 0xE5199B, 0x12A66A, 0xF07A10, 0xE8203C, 0x2A6CF0, 0xC79A00, 0x8A2BE2, 0xE5199B, 0x9089A8),
-                seed(0x0D0A1A, 0x140F26, 0xEDE6FF, 0xFF2EC4, 0x2EF5A0, 0xFF9A2E, 0xFF3D5C, 0x3DA5FF, 0xFFE43D, 0xB86BFF, 0xFF4FD2, 0x857C9E)),
-        .aqua: (seed(0xF2FBFD, 0xDDF3F8, 0x15343C, 0x0BA5C7, 0x1E9A6A, 0xDB8530, 0xD24452, 0x1F78C2, 0xB0900E, 0x6C5CC2, 0xC24C8E, 0x84A0A6),
-                seed(0x08191D, 0x0C2329, 0xD4F0F6, 0x3FD6F2, 0x58DBA4, 0xF0A85E, 0xF57A86, 0x6AB6F5, 0xEED260, 0xA89EF0, 0xEE8EC4, 0x76969C)),
-        .slate: (seed(0xF7F8FA, 0xECEEF2, 0x25292F, 0x475569, 0x3F8A60, 0xC9782E, 0xC4474F, 0x3F6EA8, 0xA88A1E, 0x6E5CA8, 0xB0527E, 0x8E949C),
-                 seed(0x15171B, 0x1C1F24, 0xE2E5EA, 0x94A3B8, 0x7EC49C, 0xE3A066, 0xEB7E84, 0x86A8DA, 0xDEC36A, 0xB0A2DE, 0xE094BA, 0x858B94)),
-        .olive: (seed(0xF8F8F0, 0xECEDDC, 0x2E301F, 0x6B7A2A, 0x55862E, 0xC27A28, 0xB8463A, 0x45708C, 0xA48A14, 0x725E92, 0xA8567A, 0x94967E),
-                 seed(0x181A11, 0x202317, 0xE5E8D2, 0xB5C46A, 0x9CC77A, 0xE2A662, 0xE48074, 0x8AB0C8, 0xDCC566, 0xB7A4D2, 0xDC9AB6, 0x8E9078)),
-        .peach: (seed(0xFFF8F3, 0xFFE9DB, 0x3D2A22, 0xE2875A, 0x5A9060, 0xE38532, 0xD04848, 0x4878B0, 0xB89018, 0x8A5AAE, 0xD05A8E, 0xA8948A),
-                 seed(0x1F1714, 0x2A1F1A, 0xF5E4DA, 0xFFAD85, 0x96CC8E, 0xFFAE66, 0xFF7E7A, 0x8AB2E8, 0xF0CD6A, 0xC8A2EA, 0xFF96C2, 0x9C8B84)),
-        .aurora: (seed(0xF3FBF8, 0xE2F2F2, 0x1A2E33, 0x14A38B, 0x23A06A, 0xD88634, 0xD04858, 0x2E78BE, 0xB0920E, 0x7A5CC8, 0xC64E96, 0x86A09C),
-                  seed(0x0B141C, 0x0F1D26, 0xD8EEF0, 0x5EE6B8, 0x6BE39A, 0xF2AA60, 0xF5788A, 0x70B4F5, 0xEED660, 0xB49CF5, 0xF08CCB, 0x7891A0)),
-        .coffee: (seed(0xFAF6F2, 0xEFE6DD, 0x33261D, 0x7B4B2A, 0x5A8248, 0xBF7430, 0xB4443A, 0x4A6E8C, 0xA0841A, 0x76588C, 0xA8527A, 0x9C8E82),
-                  seed(0x1A1411, 0x231B16, 0xEBDDD2, 0xC98E5F, 0x9FC086, 0xE0A266, 0xE27E6E, 0x8AACC8, 0xDCC06A, 0xB8A0CC, 0xDC98B6, 0x958880)),
         .graffiti: (seed(0xF1EFEA, 0xE4E1DA, 0x1E1E1E, 0xE0177A, 0x1F9E3F, 0xE86A00, 0xD81E2A, 0x1E6FE8, 0xC79A00, 0x7A22D0, 0xE0177A, 0x8C8C8C),
                     seed(0x17171A, 0x1F1F23, 0xF2F2F2, 0xFF3D9A, 0x5CF07A, 0xFF9A2E, 0xFF4D5A, 0x4DA3FF, 0xFFE14D, 0xB57CFF, 0xFF5CB0, 0x8E8E95)),
         .blueprint: (seed(0xEEF4FB, 0xE0EAF6, 0x0F2A4A, 0x1E5FB4, 0x2A8A5E, 0xD07A2A, 0xC8414E, 0x1E5FB4, 0xA88A14, 0x5E52B8, 0xB24C86, 0x7F93AA),
@@ -50,13 +22,34 @@ extension ThemeSeed {
                     seed(0x16131E, 0x1D1927, 0xECE6F7, 0xA98BFF, 0x6EE0A4, 0xFFAE5C, 0xFF7378, 0x6FB0FF, 0xFFD95C, 0xB59CFF, 0xFF8CC2, 0x8C8698)),
         .galaxy: (seed(0xF6F5FC, 0xEAE8F7, 0x221E3A, 0x5B47D6, 0x2E9A72, 0xD9822E, 0xD2465A, 0x3A6CD8, 0xB0900E, 0x5B47D6, 0xC64C9C, 0x8E8AA8),
                   seed(0x0B0A1A, 0x110F24, 0xE3E0F7, 0x9D8CFF, 0x6EDDB0, 0xF5AE66, 0xFF7A8E, 0x7EA8FF, 0xF2D66A, 0xB8A8FF, 0xF59AD8, 0x7E7A98)),
+        // Washi paper, sumi ink, hinomaru red; seigaiha waves and a rising sun.
+        .japan: (seed(0xF7F3EA, 0xEDE5D6, 0x2B2620, 0xC8102E, 0x3F7F4E, 0xD07A2A, 0xC8102E, 0x2F5D8C, 0xB08A1A, 0x6E4E8E, 0xC24A7A, 0x958B7E),
+                 seed(0x141212, 0x1C1918, 0xEDE6DA, 0xFF4A5A, 0x7FC08C, 0xEBA160, 0xFF5A66, 0x7FA8D8, 0xE6C46A, 0xB49AD2, 0xF08EB4, 0x8E8680)),
+        // Neon night city: magenta and cyan over a skyline.
+        .tokyo: (seed(0xF5F3FA, 0xE9E5F4, 0x1B1630, 0xD6197F, 0x14A374, 0xEB7A14, 0xE0263E, 0x0E8FB8, 0xB89400, 0x7A3CD6, 0xD6197F, 0x8C88A0),
+                 seed(0x0E0B1A, 0x151027, 0xEDE6FF, 0xFF2E88, 0x2EF0A8, 0xFFA03A, 0xFF4D6A, 0x22D3EE, 0xFFE04A, 0xB77CFF, 0xFF4FB0, 0x837C9C)),
+        // Cream stone, navy and red; the tower and café awning stripes.
+        .paris: (seed(0xF8F4EE, 0xEDE5DA, 0x2A2530, 0x1F3A93, 0x4F8A5E, 0xD0802E, 0xC8102E, 0x1F3A93, 0xB08E22, 0x7A4E9A, 0xC24E86, 0x9A9088),
+                 seed(0x15141C, 0x1C1A25, 0xECE6EE, 0x8AA4FF, 0x86C99A, 0xEDA766, 0xFF6070, 0x8AA4FF, 0xE8CC6E, 0xC0A2E6, 0xF29AC2, 0x8E8894)),
+        // Pastel pink and sky blue; speed lines, halftone, sparkles and petals.
+        .anime: (seed(0xFFF7FB, 0xFDE8F3, 0x33223A, 0xE8458F, 0x2FA46E, 0xF08A30, 0xE53E5A, 0x3A8EE6, 0xD4A100, 0x8A52D6, 0xE8458F, 0xA08FA6),
+                 seed(0x1A1220, 0x23182B, 0xF6E6F2, 0xFF7AB8, 0x6EE0A8, 0xFFB066, 0xFF7088, 0x7AB8FF, 0xFFDC66, 0xC49CFF, 0xFF8CC4, 0x938699)),
+        // Gold and amber with lightning and scale-triangle (uroko) pattern.
+        .thunder: (seed(0xFFFBEA, 0xFBF0CC, 0x2A2410, 0xC98A00, 0x4E8A2E, 0xE07A10, 0xC8392A, 0x2F6EB0, 0xC98A00, 0x7A54A0, 0xC04E7E, 0x9C9478),
+                   seed(0x16130A, 0x1F1A0D, 0xF5EDCC, 0xFFC93C, 0x9AD27A, 0xFFA64A, 0xFF6A5A, 0x7AB0F0, 0xFFD84A, 0xC4A2E6, 0xF29AC0, 0x948C70)),
+        // Green and black checkerboard (ichimatsu) with hemp-leaf stars.
+        .kimono: (seed(0xF4F6F2, 0xE5EBE4, 0x1E2420, 0x1F7A5A, 0x1F7A5A, 0xC9782A, 0xC23E3E, 0x2F6A94, 0xA88A1A, 0x6A54A0, 0xB44E80, 0x8A948C),
+                  seed(0x0F1311, 0x151B18, 0xE2EAE5, 0x3FBF8A, 0x3FBF8A, 0xE8A462, 0xF07070, 0x7AAED8, 0xE2C866, 0xB4A0E0, 0xE896BC, 0x7E8A84)),
+        // Race red and asphalt; checkered flags, speed streaks and tyre tracks.
+        .racing: (seed(0xF6F6F6, 0xE9E9EA, 0x1A1A1A, 0xD7262E, 0x2E9A4E, 0xF07A10, 0xD7262E, 0x2A6ED8, 0xD4A600, 0x7A4ACC, 0xD0407E, 0x8E8E92),
+                  seed(0x121214, 0x1A1A1D, 0xEEEEEE, 0xFF3B3B, 0x5CDB7E, 0xFFA03A, 0xFF4A4A, 0x5AA0FF, 0xFFD43A, 0xB08CFF, 0xFF7AB4, 0x86868C)),
     ]
 }
 
 // MARK: - Patterned themes
 
 /// A pattern drawn faintly over the main window for a few themes. It never takes clicks.
-enum Decor: String { case graffiti, blueprint, terminal, confetti, galaxy }
+enum Decor: String { case graffiti, blueprint, terminal, confetti, galaxy, japan, tokyo, paris, anime, thunder, kimono, racing }
 
 extension Palette {
     var decor: Decor? { Decor(rawValue: rawValue) }
@@ -92,6 +85,13 @@ struct DecorLayer: View {
             case .terminal: Self.scanlines(&ctx, size, dark)
             case .confetti: Self.confetti(&ctx, size, dark)
             case .galaxy: Self.stars(&ctx, size, dark)
+            case .japan: Self.japan(&ctx, size, dark)
+            case .tokyo: Self.tokyo(&ctx, size, dark)
+            case .paris: Self.paris(&ctx, size, dark)
+            case .anime: Self.anime(&ctx, size, dark)
+            case .thunder: Self.thunder(&ctx, size, dark)
+            case .kimono: Self.kimono(&ctx, size, dark)
+            case .racing: Self.racing(&ctx, size, dark)
             }
         }
         .ignoresSafeArea()
@@ -240,5 +240,215 @@ struct DecorLayer: View {
                 ctx.stroke(spark, with: .color(ink.opacity(dark ? 0.35 : 0.15)), lineWidth: 0.8)
             }
         }
+    }
+
+    private static func tone(_ p: Palette, _ dark: Bool) -> ThemeSeed {
+        let x = ThemeSeed.seeds[p]!
+        return dark ? x.dark : x.light
+    }
+
+    /// Seigaiha: rows of overlapping concentric arcs, plus a faint rising sun top right.
+    private static func japan(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.japan, dark)
+        let sun = color(t.accent)
+        let r = min(size.width, size.height) * 0.22
+        ctx.fill(Path(ellipseIn: CGRect(x: size.width - r * 1.4, y: r * 0.25, width: r * 2, height: r * 2)), with: .color(sun.opacity(dark ? 0.09 : 0.07)))
+        let wave = color(dark ? 0x7FA8D8 : 0x2F5D8C).opacity(dark ? 0.08 : 0.07)
+        let R: CGFloat = 26
+        var row = 0
+        var y = size.height * 0.55
+        while y < size.height + R {
+            var x: CGFloat = row % 2 == 0 ? 0 : R
+            while x < size.width + R {
+                for k in 1...3 {
+                    let rr = R * CGFloat(k) / 3
+                    var arc = Path()
+                    arc.addArc(center: CGPoint(x: x, y: y), radius: rr, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+                    ctx.stroke(arc, with: .color(wave), lineWidth: 1)
+                }
+                x += R * 2
+            }
+            y += R * 0.5; row += 1
+        }
+    }
+
+    /// Night skyline along the bottom with lit windows, and neon glow lines.
+    private static func tokyo(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.tokyo, dark)
+        let body = color(dark ? 0x000000 : t.ink).opacity(dark ? 0.35 : 0.05)
+        let lit = [color(t.accent), color(t.blue), color(t.yellow)]
+        var rng = SeededRandom(99)
+        var x: CGFloat = 0
+        let base = size.height
+        while x < size.width {
+            let w = rng.range(40, 90), h = rng.range(80, min(320, size.height * 0.45))
+            let rect = CGRect(x: x, y: base - h, width: w, height: h)
+            ctx.fill(Path(rect), with: .color(body))
+            var wy = rect.minY + 10
+            while wy < base - 8 {
+                var wx = rect.minX + 6
+                while wx < rect.maxX - 8 {
+                    if rng.unit() < 0.22 {
+                        ctx.fill(Path(CGRect(x: wx, y: wy, width: 4, height: 6)), with: .color(rng.pick(lit).opacity(dark ? 0.35 : 0.14)))
+                    }
+                    wx += 10
+                }
+                wy += 14
+            }
+            x += w + rng.range(2, 10)
+        }
+        for (i, c) in [color(t.accent), color(t.blue)].enumerated() {
+            let y = size.height * (0.18 + 0.1 * CGFloat(i))
+            ctx.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1.5)), with: .color(c.opacity(dark ? 0.16 : 0.08)))
+        }
+    }
+
+    /// Café-awning stripes along the top and the tower's outline bottom right.
+    private static func paris(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.paris, dark)
+        let navy = color(t.accent).opacity(dark ? 0.10 : 0.07), red = color(t.red).opacity(dark ? 0.10 : 0.07)
+        var x: CGFloat = 0, i = 0
+        while x < size.width {
+            ctx.fill(Path(CGRect(x: x, y: 0, width: 22, height: 14)), with: .color(i % 2 == 0 ? navy : red))
+            x += 22; i += 1
+        }
+        // Tower: two legs curving into a spire, an arch, and cross beams.
+        let h = min(size.height * 0.6, 420), w = h * 0.42
+        let bx = size.width - w - 40, by = size.height - 10
+        let ink = color(dark ? 0xECE6EE : t.ink).opacity(dark ? 0.10 : 0.08)
+        var p = Path()
+        p.move(to: CGPoint(x: bx, y: by))
+        p.addQuadCurve(to: CGPoint(x: bx + w / 2, y: by - h), control: CGPoint(x: bx + w * 0.38, y: by - h * 0.35))
+        p.addQuadCurve(to: CGPoint(x: bx + w, y: by), control: CGPoint(x: bx + w * 0.62, y: by - h * 0.35))
+        var arch = Path()
+        arch.addArc(center: CGPoint(x: bx + w / 2, y: by), radius: w * 0.26, startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+        ctx.stroke(p, with: .color(ink), lineWidth: 2)
+        ctx.stroke(arch, with: .color(ink), lineWidth: 2)
+        for f in [0.3, 0.55, 0.75] as [CGFloat] {
+            let y = by - h * f, half = w * 0.5 * pow(1 - f, 1.6) + 4
+            ctx.fill(Path(CGRect(x: bx + w / 2 - half, y: y, width: half * 2, height: 2)), with: .color(ink))
+        }
+    }
+
+    /// Speed lines from the top-right corner, a halftone patch, sparkles and drifting petals.
+    private static func anime(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.anime, dark)
+        let pink = color(t.accent), sky = color(t.blue)
+        var rng = SeededRandom(11)
+        let corner = CGPoint(x: size.width, y: 0)
+        for _ in 0..<26 {
+            let ang = rng.range(.pi * 0.52, .pi * 0.98), len = rng.range(160, 420)
+            var l = Path()
+            l.move(to: corner)
+            l.addLine(to: CGPoint(x: corner.x + cos(ang) * len, y: corner.y + sin(ang) * len))
+            ctx.stroke(l, with: .color(sky.opacity(dark ? 0.08 : 0.07)), lineWidth: rng.range(0.8, 2.2))
+        }
+        var y: CGFloat = size.height - 160
+        while y < size.height {
+            var x: CGFloat = 0
+            while x < 220 {
+                let d = 5 * (1 - x / 220) * ((y - (size.height - 160)) / 160)
+                if d > 0.4 { ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)), with: .color(pink.opacity(dark ? 0.16 : 0.12))) }
+                x += 9
+            }
+            y += 9
+        }
+        for _ in 0..<Int(size.width * size.height / 30000) {
+            let pt = CGPoint(x: rng.range(0, size.width), y: rng.range(0, size.height))
+            if rng.unit() < 0.5 {
+                var petal = ctx
+                petal.translateBy(x: pt.x, y: pt.y); petal.rotate(by: .degrees(rng.range(0, 360)))
+                petal.fill(Path(ellipseIn: CGRect(x: -6, y: -3, width: 12, height: 6)), with: .color(pink.opacity(dark ? 0.16 : 0.13)))
+            } else {
+                var s = Path(); let l = rng.range(4, 8)
+                s.move(to: CGPoint(x: pt.x - l, y: pt.y)); s.addLine(to: CGPoint(x: pt.x + l, y: pt.y))
+                s.move(to: CGPoint(x: pt.x, y: pt.y - l)); s.addLine(to: CGPoint(x: pt.x, y: pt.y + l))
+                ctx.stroke(s, with: .color(sky.opacity(dark ? 0.22 : 0.16)), lineWidth: 1.2)
+            }
+        }
+    }
+
+    /// Uroko: alternating rows of triangles, with a few lightning bolts.
+    private static func thunder(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.thunder, dark)
+        let tri = color(t.accent).opacity(dark ? 0.07 : 0.09)
+        let w: CGFloat = 36, h: CGFloat = 30
+        var row = 0
+        var y: CGFloat = 0
+        while y < size.height {
+            var x: CGFloat = row % 2 == 0 ? 0 : -w / 2
+            while x < size.width {
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: y + h)); p.addLine(to: CGPoint(x: x + w / 2, y: y)); p.addLine(to: CGPoint(x: x + w, y: y + h)); p.closeSubpath()
+                ctx.fill(p, with: .color(tri))
+                x += w
+            }
+            y += h; row += 1
+        }
+        var rng = SeededRandom(3)
+        let bolt = color(dark ? 0xFFE14D : 0xE07A10).opacity(dark ? 0.22 : 0.18)
+        for _ in 0..<max(2, Int(size.width / 400)) {
+            var x = rng.range(40, size.width - 40), y = rng.range(20, size.height * 0.5)
+            var p = Path(); p.move(to: CGPoint(x: x, y: y))
+            for i in 0..<5 {
+                x += i % 2 == 0 ? rng.range(-26, -10) : rng.range(14, 30); y += rng.range(24, 44)
+                p.addLine(to: CGPoint(x: x, y: y))
+            }
+            ctx.stroke(p, with: .color(bolt), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .miter))
+        }
+    }
+
+    /// Ichimatsu checkerboard with a few hemp-leaf (asanoha) stars.
+    private static func kimono(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.kimono, dark)
+        let sq = color(dark ? 0x000000 : t.accent).opacity(dark ? 0.22 : 0.06)
+        let c: CGFloat = 28
+        var squares = Path()
+        var r = 0
+        var y: CGFloat = 0
+        while y < size.height {
+            var x: CGFloat = r % 2 == 0 ? 0 : c
+            while x < size.width { squares.addRect(CGRect(x: x, y: y, width: c, height: c)); x += c * 2 }
+            y += c; r += 1
+        }
+        ctx.fill(squares, with: .color(sq))
+        var rng = SeededRandom(21)
+        let leaf = color(t.accent).opacity(dark ? 0.20 : 0.14)
+        for _ in 0..<max(3, Int(size.width * size.height / 120_000)) {
+            let cx = rng.range(30, size.width - 30), cy = rng.range(30, size.height - 30), rr = rng.range(14, 22)
+            var p = Path()
+            for i in 0..<6 {
+                let a = Double(i) * .pi / 3
+                p.move(to: CGPoint(x: cx, y: cy)); p.addLine(to: CGPoint(x: cx + rr * cos(a), y: cy + rr * sin(a)))
+            }
+            ctx.stroke(p, with: .color(leaf), lineWidth: 1.4)
+        }
+    }
+
+    /// Checkered band along the bottom, speed streaks and a dashed tyre track.
+    private static func racing(_ ctx: inout GraphicsContext, _ size: CGSize, _ dark: Bool) {
+        let t = tone(.racing, dark)
+        let checker = color(dark ? 0xFFFFFF : 0x000000).opacity(dark ? 0.06 : 0.06)
+        let c: CGFloat = 14
+        for row in 0..<2 {
+            var x: CGFloat = row % 2 == 0 ? 0 : c
+            while x < size.width {
+                ctx.fill(Path(CGRect(x: x, y: size.height - c * CGFloat(2 - row), width: c, height: c)), with: .color(checker))
+                x += c * 2
+            }
+        }
+        var rng = SeededRandom(8)
+        let red = color(t.accent)
+        for _ in 0..<14 {
+            let y = rng.range(40, size.height - 60), x = rng.range(-40, size.width * 0.7), len = rng.range(120, 360)
+            ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: len, height: rng.range(1.5, 3.5)), cornerRadius: 2),
+                     with: .linearGradient(Gradient(colors: [red.opacity(0), red.opacity(dark ? 0.16 : 0.12)]),
+                                           startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x + len, y: y)))
+        }
+        var track = Path()
+        track.move(to: CGPoint(x: -20, y: size.height * 0.8))
+        track.addCurve(to: CGPoint(x: size.width + 20, y: size.height * 0.35),
+                       control1: CGPoint(x: size.width * 0.35, y: size.height * 0.95), control2: CGPoint(x: size.width * 0.6, y: size.height * 0.2))
+        ctx.stroke(track, with: .color(color(t.ink).opacity(dark ? 0.08 : 0.06)), style: StrokeStyle(lineWidth: 8, dash: [6, 6]))
     }
 }

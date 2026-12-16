@@ -17,7 +17,7 @@ struct ThemeTests {
     }
 
     @Test func everyGeneratedThemeHasLightAndDarkSeeds() {
-        for p in Palette.allCases where p != .standard && p != .dusk {
+        for p in Palette.allCases where p != .standard {
             #expect(ThemeSeed.seeds[p] != nil, "\(p) has no seed")
         }
     }
@@ -43,8 +43,8 @@ struct ThemeTests {
         }
     }
 
-    @Test func onlyPatternThemesHaveDecor() {
-        #expect(Palette.allCases.filter { $0.decor != nil } == [.graffiti, .blueprint, .terminal, .confetti, .galaxy])
+    @Test func everyThemeButDefaultHasAPattern() {
+        #expect(Palette.allCases.filter { $0.decor == nil } == [.standard])
     }
 
     @Test func seededRandomRepeats() {

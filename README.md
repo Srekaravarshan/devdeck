@@ -618,7 +618,7 @@ Sources/DevDeck/
   CheckoutView.swift     checkout pages: service rows, action bar, branch labels
   LogPane.swift          tabbed log pane
   Theme.swift            colors, status badges, icon buttons
-  ThemeExtras.swift      more theme seeds, and the patterns for Graffiti, Blueprint, Terminal, Confetti, Galaxy
+  ThemeExtras.swift      pattern themes: their colour seeds and the patterns DecorLayer draws
   HatchModels.swift      decodable hatch --json output
   HatchStore.swift       runs hatch, lazy per-page loading, jobs
   HatchViews.swift       Hatch pages (My work, ticket, squad lines, staging, workspaces, account)
@@ -661,7 +661,7 @@ A minimalist dusk landscape drawn in code by `scripts/make-icon.swift`. To chang
 
 ## Appearance
 
-Settings (⌘,) › Appearance: **Theme** is a grid of 30 themes, each with a light and a dark version: 25 colour themes (Default, Dusk, Ocean, Forest, Sakura, Lavender, Sandstone, Mint, Ember, Nord, Solarized, Midnight, Sunset, Citrus, Ruby, Cobalt, Sepia, Mono, Neon, Aqua, Slate, Olive, Peach, Aurora, Coffee) and 5 pattern themes (✨ in the grid) that also draw a faint pattern over the main window: Graffiti (spray clouds, drips, tags), Blueprint (grid), Terminal (scanlines), Confetti and Galaxy (stars). Patterns are in `ThemeExtras.swift` and never take clicks; and **Mode** forces Light or Dark or follows the system. Both apply at once. Default and Dusk (the app icon's colours) are tuned by hand; the others are mixed from a small seed per mode in `ThemeSeed` (Theme.swift), so adding a theme is one seed entry (newer ones live in `ThemeExtras.swift`; `ThemeTests` checks every theme keeps text readable). Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.
+Settings (⌘,) › Appearance: **Theme** is a grid of 13 themes, each with a light and a dark version: **Default**, plus 12 pattern themes (✨) that draw a faint pattern over the main window: Graffiti (spray clouds, drips, tags), Blueprint (grid), Terminal (scanlines), Confetti, Galaxy (stars), Japan (seigaiha waves, rising sun), Tokyo (neon skyline), Paris (awning stripes, the tower), Anime (speed lines, halftone, petals), Thunder (gold scale triangles, lightning), Kimono (green checkerboard, hemp-leaf stars) and Racing (checkered band, speed streaks, tyre track). Patterns never take clicks. **Mode** forces Light or Dark or follows the system; both apply at once. Every theme also colours the icon rail, the sidebar and the main pane apart. Default is tuned by hand; the others are mixed from a seed per mode in `ThemeSeed.extraSeeds` and drawn by `DecorLayer` (both in `ThemeExtras.swift`), and `ThemeTests` checks each keeps text readable. Debug: `DEVDECK_SNAPSHOT_COLORS=<theme>` renders a screenshot in that theme without changing the saved setting.
 
 ## Flock column
 
