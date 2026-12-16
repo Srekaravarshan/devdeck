@@ -65,11 +65,12 @@ enum Appearance {
 struct PaletteRoot: ViewModifier {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(AppearanceMode.key) private var mode = AppearanceMode.system.rawValue
-    /// Draw the theme's pattern (graffiti, blueprint grid…) over this window.
+    /// Draw the wallpaper and the theme's pattern (graffiti, blueprint grid…) over this window.
     var decor = false
 
     func body(content: Content) -> some View {
         content
+            .overlay { if decor { WallpaperLayer() } }
             .overlay { if decor, let d = Palette(rawValue: palette)?.decor { DecorLayer(decor: d).allowsHitTesting(false) } }
             .id(palette)
             .tint(Theme.accent)

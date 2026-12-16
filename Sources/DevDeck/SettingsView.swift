@@ -19,7 +19,12 @@ struct SettingsView: View {
                     ForEach(AppearanceMode.allCases) { m in Text(m.title).tag(m.rawValue) }
                 }
                 .pickerStyle(.segmented)
-                Text("Dusk takes its colours from the app icon. Every theme has a light and a dark version; Mode picks which.")
+                Text("Every theme has a light and a dark version; Mode picks which.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Wallpaper") {
+                WallpaperPicker()
+                Text("An image blended over the main window. Images live in ~/.config/devdeck/wallpapers; lower Strength if text gets hard to read.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Plate") {
