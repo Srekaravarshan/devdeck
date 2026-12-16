@@ -24,7 +24,7 @@ struct SettingsView: View {
             }
             Section("Theme art") {
                 ThemeArtPicker()
-                Text("Shown in the bottom-right corner of the main pane for the theme above. A transparent PNG (a cut-out character) sits on the plain background; a photo fades in from the corner. Files live in ~/.config/devdeck/theme-art, named after the theme.")
+                Text("Shown at the bottom of the sidebar for the theme above. A transparent PNG (a cut-out character) sits on the sidebar as is; a photo fades in from the top. Files live in ~/.config/devdeck/theme-art, named after the theme.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Plate") {

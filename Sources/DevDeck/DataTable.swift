@@ -126,7 +126,7 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
             .padding(.horizontal, Space.l).frame(height: 28)
             .overlay(alignment: .top) { Rectangle().fill(Theme.sep).frame(height: 1) }
         }
-        .background(Theme.pane)
+        .background(Theme.page)
         .onAppear { if sortOrder.isEmpty { sortOrder = Self.decode(storedSort, sortKeys) } }
     }
 
@@ -169,7 +169,6 @@ where Row.ID == String, Columns.TableRowValue == Row, Columns.TableColumnSortCom
             }
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
-        .scrollContentBackground(ThemeArt.isActive ? .hidden : .automatic)
         .textSelection(.disabled)   // the detail column is selectable; selectable cells would swallow row clicks
         .onChange(of: sortOrder) { _, new in
             // Clicking a header makes it the first key and keeps the others after it; keep 3 so the order stays readable.

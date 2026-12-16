@@ -125,8 +125,6 @@ enum Theme {
     // v2 design tokens (component sheet, DevDeck v2)
     static let page = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page)
     static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side)
-    /// Background of the main pages: the page colour, or clear when the theme shows artwork behind them.
-    static var pane: Color { ThemeArt.isActive ? .clear : page }
     /// The far-left icon rail: the sidebar colour pushed further toward the accent.
     static let rail = Color(light: 0xD7E6F2, dark: 0x213447, \.rail)
     static let code = Color(light: 0xF7F6F3, dark: 0x232323, \.code)

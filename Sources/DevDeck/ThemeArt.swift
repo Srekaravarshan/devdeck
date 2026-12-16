@@ -1,15 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// Artwork for a theme, drawn in the bottom-right corner of the main pane on the theme's plain background.
+/// Artwork for a theme, drawn at the bottom of the sidebar's page list, behind the rows.
 /// One image per theme in `~/.config/devdeck/theme-art/`, named after the theme (`tokyo.jpg`, `thunder.png`…);
-/// never in the repo. A transparent PNG (a cut-out character, say) sits on the background as is; a photo
-/// fades into it from the corner.
+/// never in the repo. A transparent PNG (a cut-out character, say) sits on the sidebar as is; a photo
+/// fades into it from the top.
 enum ThemeArt {
     static let sizeKey = "appearance.artSize", opacityKey = "appearance.artOpacity"
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
-    static let defaultSize = 0.55, defaultOpacity = 0.9
+    static let defaultSize = 0.4, defaultOpacity = 0.9
     static let imageTypes = ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"]
 
     static var folder: URL {
@@ -55,9 +55,6 @@ enum ThemeArt {
         return i
     }
 
-    /// Whether the current theme has art, so the main pages leave their background clear for it.
-    static var isActive: Bool { image(for: .current) != nil }
-
     static func hasAlpha(_ i: NSImage) -> Bool {
         i.representations.contains { ($0 as? NSBitmapImageRep)?.hasAlpha ?? $0.hasAlpha }
     }
@@ -71,7 +68,7 @@ enum ThemeArt {
     }
 }
 
-/// The current theme's art, anchored bottom right. Drawn behind the main pages; never takes clicks.
+/// The current theme's art, anchored to the bottom of the sidebar list. Never takes clicks.
 struct ThemeArtLayer: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
@@ -81,19 +78,19 @@ struct ThemeArtLayer: View {
     var body: some View {
         if let img = ThemeArt.image(for: Palette(rawValue: palette) ?? .standard) {
             GeometryReader { g in
-                let h = g.size.height * size, w = g.size.width * 0.6
-                let art = Image(nsImage: img).resizable().scaledToFit().frame(maxWidth: w, maxHeight: h, alignment: .bottomTrailing)
+                let art = Image(nsImage: img).resizable().scaledToFit()
+                    .frame(maxWidth: g.size.width, maxHeight: g.size.height * size, alignment: .bottom)
                 Group {
                     if ThemeArt.hasAlpha(img) {
                         art
                     } else {
-                        // Photos: fade from the bottom-right corner into the plain background.
-                        art.mask(RadialGradient(colors: [.black, .black.opacity(0.85), .clear], center: .bottomTrailing,
-                                                startRadius: 0, endRadius: max(w, h) * 0.95))
+                        // Photos: fade in from the top so they melt into the sidebar.
+                        art.mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)],
+                                                startPoint: .top, endPoint: .bottom))
                     }
                 }
                 .opacity(opacity)
-                .frame(width: g.size.width, height: g.size.height, alignment: .bottomTrailing)
+                .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
             }
             .id(revision)
             .allowsHitTesting(false)

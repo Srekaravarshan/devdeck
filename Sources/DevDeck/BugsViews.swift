@@ -251,7 +251,7 @@ private struct BugInspector: View {
             }
             .padding(Space.l)
         }
-        .background(Theme.pane)
+        .background(Theme.page)
     }
 
     private func field<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
@@ -338,7 +338,7 @@ struct AddToPlateSheet: View {
             .padding(Space.l)
         }
         .frame(width: 460)
-        .background(Theme.pane)
+        .background(Theme.page)
     }
 
     private func row(id: String?, title: String, cutoff: Date?, count: Int, on: Bool) -> some View {
@@ -490,7 +490,7 @@ struct MyPlateView: View {
                 }
             }
         }
-        .background(Theme.pane)
+        .background(Theme.page)
     }
 
     struct Group { var id: String; var release: DeskRelease?; var items: [PlateEntry] }

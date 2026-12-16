@@ -60,7 +60,7 @@ private struct TodayView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.pane)
+        .background(Theme.page)
         .task { desk.start() }
     }
 
@@ -235,7 +235,7 @@ private struct JobsView: View {
                 }
             }
         }
-        .background(Theme.pane)
+        .background(Theme.page)
     }
 }
 
@@ -292,7 +292,7 @@ private struct PlatePlaceholder: View {
             store.selectedActionID = DeskNav.bugs
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.pane)
+        .background(Theme.page)
     }
 }
 

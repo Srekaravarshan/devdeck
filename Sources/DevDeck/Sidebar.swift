@@ -70,6 +70,8 @@ struct SidebarView: View {
             Rectangle().fill(Theme.sep).frame(width: 1)
             AreaList(rail: rail)
                 .id(rail)
+                // The theme's art sits at the bottom of the page list, behind the rows.
+                .background(alignment: .bottom) { ThemeArtLayer() }
                 .frame(maxWidth: .infinity)
         }
         .background(Theme.side)
