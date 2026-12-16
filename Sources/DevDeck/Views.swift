@@ -21,6 +21,8 @@ struct MainView: View {
                     .frame(maxHeight: .infinity)
                 DrawerStrip()
             }
+            // Photo themes: the photo, blurred and tinted, behind the pages (which leave their background clear).
+            .background { PhotoBackdrop().ignoresSafeArea() }
         }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {

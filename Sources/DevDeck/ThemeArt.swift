@@ -1,15 +1,16 @@
 import AppKit
 import SwiftUI
 
-/// Artwork for a theme, drawn at the bottom of the sidebar's page list, behind the rows.
+/// Artwork for a theme. A transparent PNG (a cut-out character) stands at the bottom of the sidebar, behind the
+/// rows; a photo fills the main pane, blurred and tinted with the theme's page colour, behind the pages.
 /// One image per theme in `~/.config/devdeck/theme-art/`, named after the theme (`tokyo.jpg`, `thunder.png`…);
-/// never in the repo. A transparent PNG (a cut-out character, say) sits on the sidebar as is; a photo
-/// fades into it from the top.
+/// never in the repo.
 enum ThemeArt {
     static let sizeKey = "appearance.artSize", opacityKey = "appearance.artOpacity"
+    static let blurKey = "appearance.artBlur", photoKey = "appearance.artPhotoStrength"
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
-    static let defaultSize = 0.4, defaultOpacity = 0.9
+    static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 24.0, defaultPhoto = 0.5
     static let imageTypes = ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"]
 
     static var folder: URL {
@@ -55,6 +56,13 @@ enum ThemeArt {
         return i
     }
 
+    /// The current theme's art when it's a character cut-out (has transparency).
+    static var character: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? $0 : nil } }
+    /// The current theme's art when it's a photo (no transparency).
+    static var photo: NSImage? { image(for: .current).flatMap { hasAlpha($0) ? nil : $0 } }
+    /// Whether the main pages leave their background clear for a photo.
+    static var photoActive: Bool { photo != nil }
+
     static func hasAlpha(_ i: NSImage) -> Bool {
         i.representations.contains { ($0 as? NSBitmapImageRep)?.hasAlpha ?? $0.hasAlpha }
     }
@@ -68,7 +76,7 @@ enum ThemeArt {
     }
 }
 
-/// The current theme's art, anchored to the bottom of the sidebar list. Never takes clicks.
+/// A character cut-out at the bottom of the sidebar list, nudged right so it leans on the window edge. Never takes clicks.
 struct ThemeArtLayer: View {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
@@ -76,26 +84,46 @@ struct ThemeArtLayer: View {
     @AppStorage(ThemeArt.opacityKey) private var opacity = ThemeArt.defaultOpacity
 
     var body: some View {
-        if let img = ThemeArt.image(for: Palette(rawValue: palette) ?? .standard) {
+        if let img = ThemeArt.character {
             GeometryReader { g in
-                let art = Image(nsImage: img).resizable().scaledToFit()
-                    .frame(maxWidth: g.size.width, maxHeight: g.size.height * size, alignment: .bottom)
-                Group {
-                    if ThemeArt.hasAlpha(img) {
-                        art
-                    } else {
-                        // Photos: fade in from the top so they melt into the sidebar.
-                        art.mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)],
-                                                startPoint: .top, endPoint: .bottom))
-                    }
-                }
-                .opacity(opacity)
-                .frame(width: g.size.width, height: g.size.height, alignment: .bottom)
+                Image(nsImage: img).resizable().scaledToFit()
+                    .frame(maxWidth: g.size.width * 1.15, maxHeight: g.size.height * size, alignment: .bottomTrailing)
+                    .offset(x: g.size.width * 0.12)
+                    .opacity(opacity)
+                    .frame(width: g.size.width, height: g.size.height, alignment: .bottomTrailing)
             }
-            .id(revision)
+            .clipped()
+            .id("\(palette)|\(revision)")
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// The main pane's background: the plain page colour, or for a photo theme the photo blurred and tinted
+/// with the page colour so text stays readable.
+struct PhotoBackdrop: View {
+    @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
+    @AppStorage(ThemeArt.revisionKey) private var revision = 0
+    @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
+    @AppStorage(ThemeArt.photoKey) private var strength = ThemeArt.defaultPhoto
+
+    var body: some View {
+        ZStack {
+            Theme.page
+            if let img = ThemeArt.photo {
+                GeometryReader { g in
+                    Image(nsImage: img).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .blur(radius: blur, opaque: true)
+                        .clipped()
+                }
+                Theme.page.opacity(1 - strength)
+            }
+        }
+        .id("\(palette)|\(revision)")
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -105,6 +133,8 @@ struct ThemeArtPicker: View {
     @AppStorage(ThemeArt.revisionKey) private var revision = 0
     @AppStorage(ThemeArt.sizeKey) private var size = ThemeArt.defaultSize
     @AppStorage(ThemeArt.opacityKey) private var opacity = ThemeArt.defaultOpacity
+    @AppStorage(ThemeArt.blurKey) private var blur = ThemeArt.defaultBlur
+    @AppStorage(ThemeArt.photoKey) private var strength = ThemeArt.defaultPhoto
 
     var body: some View {
         let p = Palette(rawValue: palette) ?? .standard
@@ -129,9 +159,14 @@ struct ThemeArtPicker: View {
                     }
                 }
             }
-            if img != nil {
-                LabeledContent("Size") { Slider(value: $size, in: 0.25...0.9) }
+            if let img, ThemeArt.hasAlpha(img) {
+                Text("Character: stands at the bottom of the sidebar.").font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Size") { Slider(value: $size, in: 0.3...1) }
                 LabeledContent("Opacity") { Slider(value: $opacity, in: 0.2...1) }
+            } else if img != nil {
+                Text("Photo: fills the main pane, blurred.").font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Photo") { Slider(value: $strength, in: 0.15...0.85) }
+                LabeledContent("Blur") { Slider(value: $blur, in: 0...60) }
             }
         }
         .id(revision)

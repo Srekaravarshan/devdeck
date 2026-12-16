@@ -510,7 +510,7 @@ struct HatchListPage<Content: View, Tools: View>: View {
             Divider()
             HatchLogPane().fixedSize(horizontal: false, vertical: hatch.logTab == nil)
         }
-        .background(Theme.page)
+        .background(Theme.pane)
         .navigationTitle(title)
         .toolbar { ToolbarItemGroup(placement: .primaryAction) { Group { tools }.labelStyle(.titleOnly) } }
     }
