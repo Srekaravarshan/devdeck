@@ -117,7 +117,7 @@ private struct ServicesSection: View {
                     TaskRows(ownerID: ownerID, action: member)
                 }
             }
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+            .background(Theme.card, in: .rect(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
         }
     }

@@ -113,7 +113,7 @@ struct OverviewView: View {
                     ServiceTableRow(action: action)
                 }
             }
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+            .background(Theme.card, in: .rect(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
         }
     }
@@ -132,7 +132,7 @@ struct OverviewView: View {
                         OverviewTaskRow(run: run)
                     }
                 }
-                .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+                .background(Theme.card, in: .rect(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
             }
         }
@@ -317,7 +317,7 @@ private struct ToolTile: View {
             .disabled(store.isBusy(action.id) || !store.envReady)
         }
         .padding(12)
-        .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
+        .background(Theme.card, in: .rect(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
     }
 

@@ -10,7 +10,7 @@ enum ThemeArt {
     static let blurKey = "appearance.artBlur", photoKey = "appearance.artPhotoStrength"
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
-    static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 24.0, defaultPhoto = 0.5
+    static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 8.0, defaultPhoto = 0.35
     static let imageTypes = ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"]
 
     static var folder: URL {

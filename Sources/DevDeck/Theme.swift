@@ -120,9 +120,9 @@ enum Theme {
     static let ink = Color(light: 0x37352F, dark: 0xE3E3E1, \.ink)
     static let ink2 = Color(light: 0x6F6E69, dark: 0x9B9B98, \.ink2)
     static let ink3 = Color(light: 0xADACA8, dark: 0x5A5A58, \.ink3)
-    static let group = Color(light: 0xFBFBFA, dark: 0x1D1D1D, \.group)
+    static let group = Color(light: 0xFBFBFA, dark: 0x1D1D1D, \.group, frosted: true)
     static let log = Color(light: 0xFBFBFA, dark: 0x161616, \.log)
-    static let fill = Color(light: 0xEFEFED, dark: 0x2A2A2A, \.fill)
+    static let fill = Color(light: 0xEFEFED, dark: 0x2A2A2A, \.fill, frosted: true)
     static let stderr = Color(light: 0xB35A11, dark: 0xEBA867, \.stderr)
     static let red = Color(light: 0xE03E3E, dark: 0xE5554F, \.red)
 
@@ -133,11 +133,13 @@ enum Theme {
     static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side, frosted: true)
     /// Background of the main pages: the page colour, or clear when the theme's photo shows blurred behind them.
     static var pane: Color { ThemeArt.photoActive ? .clear : page }
+    /// Cards that used the system control colour: unchanged normally, frosted page colour over a theme photo.
+    static var card: Color { ThemeArt.photoActive ? page : Color(nsColor: .controlBackgroundColor) }
     /// Pages that used the system window colour: unchanged normally, clear over a theme photo.
     static var window: Color { ThemeArt.photoActive ? .clear : Color(nsColor: .windowBackgroundColor) }
     /// The far-left icon rail: the sidebar colour pushed further toward the accent.
     static let rail = Color(light: 0xD7E6F2, dark: 0x213447, \.rail, frosted: true)
-    static let code = Color(light: 0xF7F6F3, dark: 0x232323, \.code)
+    static let code = Color(light: 0xF7F6F3, dark: 0x232323, \.code, frosted: true)
     static let menu = Color(light: 0xFFFFFF, dark: 0x252525, \.menu)
     static let ctl = Color(light: 0xFFFFFF, dark: 0x252525, \.ctl)
     static let accent = Color(light: 0x2383E2, dark: 0x2383E2, \.accent)
