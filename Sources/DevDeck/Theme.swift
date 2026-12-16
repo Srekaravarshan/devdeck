@@ -235,10 +235,10 @@ struct PhotoColors {
 
     init(average: UInt32, vivid: UInt32) { self.average = average; self.vivid = vivid }
 
-    /// Samples the photo at 48×48: the mean colour, and the colour with the most saturation × brightness
-    /// (averaged over its hue bucket, so one stray pixel doesn't win).
+    /// Samples the photo at 96×96: the mean colour, and its most vivid colour (the hue bucket with the most
+    /// bright, saturated pixels, averaged over them, so one stray pixel doesn't win).
     init?(_ image: NSImage) {
-        let n = 48
+        let n = 96
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                          colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -255,8 +255,9 @@ struct PhotoColors {
             sum.0 += r; sum.1 += g; sum.2 += b; count += 1
             var h: CGFloat = 0, sat: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
             c.getHue(&h, saturation: &sat, brightness: &v, alpha: &a)
-            let w = Double(sat * sat * v)
-            guard w > 0.05 else { continue }
+            // Only bright, strongly coloured pixels vote, so dark or greyish areas don't mute the pick.
+            guard sat > 0.35, v > 0.45 else { continue }
+            let w = Double(sat * v * v)
             let k = Int(h * 12) % 12
             let o = buckets[k] ?? (0, 0, 0, 0)
             buckets[k] = (o.r + r * w, o.g + g * w, o.b + b * w, o.w + w)
