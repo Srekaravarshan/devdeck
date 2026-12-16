@@ -229,6 +229,83 @@ struct ThemeSeed {
     static var seeds: [Palette: (light: ThemeSeed, dark: ThemeSeed)] { extraSeeds }
 }
 
+/// The colours a background photo gives its theme: its overall tone and its most vivid colour.
+struct PhotoColors {
+    var average: UInt32, vivid: UInt32
+
+    init(average: UInt32, vivid: UInt32) { self.average = average; self.vivid = vivid }
+
+    /// Samples the photo at 48×48: the mean colour, and the colour with the most saturation × brightness
+    /// (averaged over its hue bucket, so one stray pixel doesn't win).
+    init?(_ image: NSImage) {
+        let n = 48
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        image.draw(in: NSRect(x: 0, y: 0, width: n, height: n))
+        NSGraphicsContext.restoreGraphicsState()
+        var sum = (0.0, 0.0, 0.0), count = 0.0
+        var buckets = [Int: (r: Double, g: Double, b: Double, w: Double)]()
+        for y in 0..<n { for x in 0..<n {
+            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.alphaComponent > 0.5 else { continue }
+            let r = Double(c.redComponent), g = Double(c.greenComponent), b = Double(c.blueComponent)
+            sum.0 += r; sum.1 += g; sum.2 += b; count += 1
+            var h: CGFloat = 0, sat: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            c.getHue(&h, saturation: &sat, brightness: &v, alpha: &a)
+            let w = Double(sat * sat * v)
+            guard w > 0.05 else { continue }
+            let k = Int(h * 12) % 12
+            let o = buckets[k] ?? (0, 0, 0, 0)
+            buckets[k] = (o.r + r * w, o.g + g * w, o.b + b * w, o.w + w)
+        } }
+        guard count > 0 else { return nil }
+        func hex(_ r: Double, _ g: Double, _ b: Double) -> UInt32 {
+            func c(_ v: Double) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+            return c(r) << 16 | c(g) << 8 | c(b)
+        }
+        average = hex(sum.0 / count, sum.1 / count, sum.2 / count)
+        if let best = buckets.values.max(by: { $0.w < $1.w }) {
+            vivid = hex(best.r / best.w, best.g / best.w, best.b / best.w)
+        } else { vivid = average }
+    }
+}
+
+extension ThemeSeed {
+    /// This seed recoloured from a photo: page and sidebar lean toward the photo's tone, the accent becomes its
+    /// most vivid colour, darkened (light mode) or lightened (dark mode) until it reads on the page (3:1).
+    func tinted(by c: PhotoColors, dark d: Bool) -> ThemeSeed {
+        var s = self
+        s.page = Self.mix(page, c.average, d ? 0.12 : 0.07)
+        s.side = Self.mix(side, c.average, d ? 0.2 : 0.14)
+        var a = c.vivid, step = 0
+        while Self.contrast(a, s.page) < 3, step < 20 { a = Self.mix(a, d ? 0xFFFFFF : 0x000000, 0.1); step += 1 }
+        s.accent = a
+        return s
+    }
+
+    static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+        func ch(_ v: UInt32, _ sh: UInt32) -> Double { Double((v >> sh) & 0xFF) }
+        func m(_ sh: UInt32) -> UInt32 { UInt32((ch(a, sh) * (1 - t) + ch(b, sh) * t).rounded()) << sh }
+        return m(16) | m(8) | m(0)
+    }
+
+    /// WCAG contrast ratio of two colours.
+    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func lum(_ v: UInt32) -> Double {
+            func ch(_ sh: UInt32) -> Double {
+                let c = Double((v >> sh) & 0xFF) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+        }
+        let x = lum(a), y = lum(b)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+}
+
 /// Every colour token of a generated theme, mixed from its seed. Built once per theme and mode.
 struct ThemeTokens {
     var ink, ink2, ink3, group, log, fill, stderr, red: UInt32
@@ -271,8 +348,23 @@ struct ThemeTokens {
     private static let table: [Palette: (light: ThemeTokens, dark: ThemeTokens)] =
         ThemeSeed.seeds.mapValues { (ThemeTokens($0.light, dark: false), ThemeTokens($0.dark, dark: true)) }
 
+    private static var photoMemo: [String: (light: ThemeTokens, dark: ThemeTokens)?] = [:]
+
+    /// A theme's tokens. With a background photo, the theme takes its colours from the photo
+    /// (`ThemeSeed.tinted`); memoised per theme and art change, since every colour resolve asks.
     static func of(_ p: Palette, dark: Bool) -> ThemeTokens {
-        let t = table[p] ?? table[.galaxy]!
+        let base = table[p] ?? table[.galaxy]!
+        let key = "\(p.rawValue)|\(UserDefaults.standard.integer(forKey: ThemeArt.revisionKey))"
+        let photo: (light: ThemeTokens, dark: ThemeTokens)?
+        if let m = photoMemo[key] { photo = m } else {
+            let seeds = ThemeSeed.seeds[p] ?? ThemeSeed.seeds[.galaxy]!
+            photo = ThemeArt.image(for: p, .background).flatMap(PhotoColors.init).map {
+                (ThemeTokens(seeds.light.tinted(by: $0, dark: false), dark: false),
+                 ThemeTokens(seeds.dark.tinted(by: $0, dark: true), dark: true))
+            }
+            photoMemo[key] = .some(photo)
+        }
+        let t = photo ?? base
         return dark ? t.dark : t.light
     }
 }

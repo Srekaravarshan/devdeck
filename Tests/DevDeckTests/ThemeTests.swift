@@ -43,4 +43,18 @@ struct ThemeTests {
         }
     }
 
+
+    @Test func photoColoursKeepTextAndAccentReadable() {
+        // A bright yellow photo (Zenitsu-like) and a dark purple one.
+        for c in [PhotoColors(average: 0xD8C050, vivid: 0xFFE040), PhotoColors(average: 0x201030, vivid: 0x9040FF)] {
+            for p in Palette.allCases where p != .standard {
+                let seeds = ThemeSeed.seeds[p]!
+                for (seed, dark) in [(seeds.light, false), (seeds.dark, true)] {
+                    let s = seed.tinted(by: c, dark: dark)
+                    #expect(ThemeSeed.contrast(s.accent, s.page) >= 3, "\(p) accent")
+                    #expect(ThemeSeed.contrast(s.ink, s.page) >= 4.5, "\(p) ink")
+                }
+            }
+        }
+    }
 }
