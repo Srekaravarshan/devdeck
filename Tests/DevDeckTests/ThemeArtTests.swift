@@ -39,9 +39,9 @@ struct ThemeArtTests {
         #expect(ThemeArt.file(for: .paris, in: d) == nil)
     }
 
-    @Test func defaultsSitOnTheSettingsSteps() {
-        #expect(ThemeArt.steps.contains(ThemeArt.defaultPhoto))
-        #expect(ThemeArt.steps.contains(ThemeArt.defaultOpacity))
-        #expect(ThemeArt.steps.contains(ThemeArt.defaultBlur / ThemeArt.maxBlur))
+    @Test func panelTintFollowsImageButNeverGoesBare() {
+        #expect(ThemeArt.panelTint(0.25) == 0.75)
+        #expect(ThemeArt.panelTint(1) == 0.08)
+        #expect(ThemeArt.panelTint(0) == 0.95)
     }
 }

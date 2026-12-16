@@ -74,7 +74,7 @@ struct SidebarView: View {
                 .background(alignment: .bottom) { ThemeArtLayer() }
                 .frame(maxWidth: .infinity)
         }
-        .background(Theme.side)
+        .background(ThemeArt.photoActive ? .clear : Theme.side)   // photo themes: MainView tints the panel
         .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 320)
         .onChange(of: store.selectedActionID, initial: true) { _, id in
             if let id { lastPage[SidebarRail.of(id)] = id }

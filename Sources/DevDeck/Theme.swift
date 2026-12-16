@@ -65,7 +65,6 @@ struct PaletteRoot: ViewModifier {
     @AppStorage(Palette.key) private var palette = Palette.standard.rawValue
     @AppStorage(AppearanceMode.key) private var mode = AppearanceMode.system.rawValue
     @AppStorage(ThemeArt.revisionKey) private var artRevision = 0
-    @AppStorage(ThemeArt.photoKey) private var photoStrength = ThemeArt.defaultPhoto
 
     func body(content: Content) -> some View {
         content
@@ -74,7 +73,6 @@ struct PaletteRoot: ViewModifier {
             .onAppear { Appearance.apply() }
             .onChange(of: palette) { Appearance.apply() }
             .onChange(of: mode) { Appearance.apply() }
-            .onChange(of: photoStrength) { Appearance.apply() }   // frosted surfaces re-resolve their alpha
     }
 }
 
@@ -91,7 +89,8 @@ private func nsColor(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
 
 extension Color {
     /// `t`: the token in `ThemeTokens`, for the generated themes.
-    /// `frosted`: turns see-through (`ThemeArt.frostAlpha`) while the theme's photo is behind the window.
+    /// `frosted`: turns half see-through (`ThemeArt.frostAlpha`) while the theme's photo is behind the window, so cards
+    /// and bars sit lightly on the tinted panels.
     fileprivate init(light: UInt32, dark: UInt32, _ t: KeyPath<ThemeTokens, UInt32>, frosted: Bool = false) {
         self.init(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -131,6 +130,8 @@ enum Theme {
     /// The page colour, never see-through (the tint over a theme photo).
     static let pageSolid = Color(light: 0xFCFCFB, dark: 0x1B1B1B, \.page)
     static let side = Color(light: 0xEAF0F4, dark: 0x20272E, \.side, frosted: true)
+    /// The sidebar colour, never see-through (the sidebar panel's tint over a theme photo).
+    static let sideSolid = Color(light: 0xEAF0F4, dark: 0x20272E, \.side)
     /// Background of the main pages: the page colour, or clear when the theme's photo shows blurred behind them.
     static var pane: Color { ThemeArt.photoActive ? .clear : page }
     /// Cards that used the system control colour: unchanged normally, frosted page colour over a theme photo.
