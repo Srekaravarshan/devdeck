@@ -31,6 +31,18 @@ struct ThemeTests {
         }
     }
 
+    @Test func railSidebarAndPaneAreDistinctAndReadable() {
+        for p in ThemeSeed.seeds.keys {
+            for dark in [false, true] {
+                let t = ThemeTokens.of(p, dark: dark)
+                #expect(Set([t.rail, t.side, t.page]).count == 3, "\(p) dark=\(dark): rail, sidebar and pane share a colour")
+                #expect(contrast(t.ink, t.rail) >= 4.5, "\(p) dark=\(dark): ink on rail")
+                #expect(contrast(t.ink, t.side) >= 4.5, "\(p) dark=\(dark): ink on sidebar")
+                #expect(contrast(t.ink, t.page) >= 4.5, "\(p) dark=\(dark): ink on pane")
+            }
+        }
+    }
+
     @Test func onlyPatternThemesHaveDecor() {
         #expect(Palette.allCases.filter { $0.decor != nil } == [.graffiti, .blueprint, .terminal, .confetti, .galaxy])
     }

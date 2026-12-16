@@ -531,6 +531,7 @@ private struct SidebarRailView: View {
         .padding(.top, 4).padding(.bottom, 8)
         .frame(width: 52)
         .frame(maxHeight: .infinity)
+        .background(Theme.rail)
     }
 
     private func index(_ r: SidebarRail) -> Int { (SidebarRail.allCases.firstIndex(of: r) ?? 0) + 1 }
@@ -572,7 +573,7 @@ private struct RailButton: View {
             .overlay(alignment: .topTrailing) {
                 if let badge {
                     Circle().fill(badge).frame(width: 7, height: 7)
-                        .overlay(Circle().strokeBorder(Theme.side, lineWidth: 2).padding(-2))
+                        .overlay(Circle().strokeBorder(Theme.rail, lineWidth: 2).padding(-2))
                         .offset(x: -9, y: 5)
                 }
             }

@@ -132,8 +132,10 @@ enum Theme {
     static let red = Color(light: 0xE03E3E, dark: 0xE5554F, dl: 0xC4525A, dd: 0xE07A7E, \.red)
 
     // v2 design tokens (component sheet, DevDeck v2)
-    static let page = Color(light: 0xFFFFFF, dark: 0x191919, dl: 0xFFFBF6, dd: 0x1A201D, \.page)
-    static let side = Color(light: 0xF7F7F5, dark: 0x202020, dl: 0xF6EDE4, dd: 0x1F2622, \.side)
+    static let page = Color(light: 0xFCFCFB, dark: 0x1B1B1B, dl: 0xFCF7F1, dd: 0x1B221E, \.page)
+    static let side = Color(light: 0xEAF0F4, dark: 0x20272E, dl: 0xECE6DC, dd: 0x262F2A, \.side)
+    /// The far-left icon rail: the sidebar colour pushed further toward the accent.
+    static let rail = Color(light: 0xD7E6F2, dark: 0x213447, dl: 0xDDDCD1, dd: 0x324039, \.rail)
     static let code = Color(light: 0xF7F6F3, dark: 0x232323, dl: 0xF5ECE3, dd: 0x232B27, \.code)
     static let menu = Color(light: 0xFFFFFF, dark: 0x252525, dl: 0xFFFBF6, dd: 0x252D29, \.menu)
     static let ctl = Color(light: 0xFFFFFF, dark: 0x252525, dl: 0xFFFDF9, dd: 0x252D29, \.ctl)
@@ -259,7 +261,7 @@ struct ThemeSeed {
 /// Every colour token of a generated theme, mixed from its seed. Built once per theme and mode.
 struct ThemeTokens {
     var ink, ink2, ink3, group, log, fill, stderr, red: UInt32
-    var page, side, code, menu, ctl, accent, accentInk, green, orange, blue, grey: UInt32
+    var page, side, rail, code, menu, ctl, accent, accentInk, green, orange, blue, grey: UInt32
     var sep, sep2, hover, sel, seg, ctlBorder, accentBg, scrim: UInt32
     var greenFill, greenInk, orangeFill, orangeInk, redFill, redInk, blueFill, blueInk: UInt32
     var greyFill, greyInk, yellowFill, yellowInk, purpleFill, purpleInk, pinkFill, pinkInk: UInt32
@@ -272,7 +274,9 @@ struct ThemeTokens {
         }
         let white: UInt32 = 0xFFFFFF
         ink = s.ink; ink2 = mix(s.ink, s.page, 0.40); ink3 = mix(s.ink, s.page, d ? 0.66 : 0.62)
-        page = s.page; side = s.side; group = mix(s.page, s.side, 0.5)
+        // Main pane a touch toward the sidebar; sidebar tinted with the accent; rail tinted more.
+        page = mix(s.page, s.side, d ? 0.25 : 0.3); side = mix(s.side, s.accent, d ? 0.07 : 0.06)
+        rail = mix(s.side, s.accent, d ? 0.2 : 0.15); group = mix(s.page, s.side, 0.5)
         log = d ? mix(s.page, 0x000000, 0.18) : group
         fill = mix(s.side, s.ink, d ? 0.08 : 0.06); code = mix(s.page, s.side, 0.75)
         menu = d ? mix(s.page, s.ink, 0.06) : s.page; ctl = d ? menu : mix(s.page, white, 0.5)
