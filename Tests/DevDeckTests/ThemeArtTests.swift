@@ -38,4 +38,10 @@ struct ThemeArtTests {
         #expect(!ThemeArt.set(txt, for: .paris, in: d))
         #expect(ThemeArt.file(for: .paris, in: d) == nil)
     }
+
+    @Test func defaultsSitOnTheSettingsSteps() {
+        #expect(ThemeArt.steps.contains(ThemeArt.defaultPhoto))
+        #expect(ThemeArt.steps.contains(ThemeArt.defaultOpacity))
+        #expect(ThemeArt.steps.contains(ThemeArt.defaultBlur / ThemeArt.maxBlur))
+    }
 }

@@ -10,7 +10,11 @@ enum ThemeArt {
     static let blurKey = "appearance.artBlur", photoKey = "appearance.artPhotoStrength"
     /// Bumped whenever an image is added or removed, so the window rebuilds.
     static let revisionKey = "appearance.artRevision"
-    static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 8.0, defaultPhoto = 0.35
+    static let defaultSize = 0.6, defaultOpacity = 1.0, defaultBlur = 10.0, defaultPhoto = 0.25
+    /// The steps Settings offers for image strength, opacity and blur: 25, 50, 75 and 100 %.
+    static let steps = [0.25, 0.5, 0.75, 1.0]
+    /// Blur at 100 %, in points.
+    static let maxBlur = 40.0
     static let imageTypes = ["png", "jpg", "jpeg", "heic", "webp", "tiff", "gif"]
 
     static var folder: URL {
@@ -74,7 +78,7 @@ enum ThemeArt {
     static var frostAlpha: CGFloat {
         let d = UserDefaults.standard
         let strength = d.object(forKey: photoKey) == nil ? defaultPhoto : d.double(forKey: photoKey)
-        return CGFloat(min(max(1 - strength, 0.15), 0.9))
+        return CGFloat(min(max(1 - strength, 0.08), 0.9))
     }
 
     static func hasAlpha(_ i: NSImage) -> Bool {
@@ -173,14 +177,31 @@ struct ThemeArtPicker: View {
             if let img, ThemeArt.hasAlpha(img) {
                 Text("Character: stands at the bottom of the sidebar.").font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Size") { Slider(value: $size, in: 0.3...1) }
-                LabeledContent("Opacity") { Slider(value: $opacity, in: 0.2...1) }
+                percent("Opacity", $opacity)
             } else if img != nil {
                 Text("Photo: fills the main pane, blurred.").font(.caption).foregroundStyle(.secondary)
-                LabeledContent("Photo") { Slider(value: $strength, in: 0.15...0.85) }
-                LabeledContent("Blur") { Slider(value: $blur, in: 0...60) }
+                percent("Image", $strength)
+                Picker("Blur", selection: $blur) {
+                    Text("Off").tag(0.0)
+                    ForEach(ThemeArt.steps, id: \.self) { v in Text("\(Int(v * 100))%").tag(v * ThemeArt.maxBlur) }
+                }
+                .pickerStyle(.segmented)
+                Text("Image: how much of the photo shows through the panels (lower is easier to read).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .id(revision)
+    }
+
+    /// A 25 / 50 / 75 / 100 % segmented choice; a value saved between steps snaps to the nearest one.
+    private func percent(_ title: String, _ value: Binding<Double>) -> some View {
+        let snapped = Binding<Double>(
+            get: { ThemeArt.steps.min { abs($0 - value.wrappedValue) < abs($1 - value.wrappedValue) } ?? 1 },
+            set: { value.wrappedValue = $0 })
+        return Picker(title, selection: snapped) {
+            ForEach(ThemeArt.steps, id: \.self) { v in Text("\(Int(v * 100))%").tag(v) }
+        }
+        .pickerStyle(.segmented)
     }
 
     private func pick(_ p: Palette) {
