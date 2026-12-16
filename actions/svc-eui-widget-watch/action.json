@@ -1,0 +1,16 @@
+{
+  "name": "EUI widget watch",
+  "description": "tmux window ss:eui-widget · rebuilds eui-dist/nps_widget.app.bundle.js (served on 5669 to the in-app widget) on every change",
+  "group": "EUI",
+  "order": 4,
+  "icon": "arrow.triangle.2.circlepath",
+  "repo": "${EUI_FE_DIR:-~/Documents/SurveySparrow/ss-eui-frontend}",
+  "status": { "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" status eui-widget \"$DEVDECK_ACTION_DIR\"", "intervalSeconds": 5 },
+  "commands": [
+    { "id": "start", "title": "Start", "icon": "play.fill", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" start \"$DEVDECK_ACTION_DIR\"", "follow": true },
+    { "id": "stop", "title": "Stop", "icon": "stop.fill", "role": "destructive", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" stop eui-widget" },
+    { "id": "restart", "title": "Restart", "icon": "arrow.clockwise", "starts": true, "follow": true, "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" restart \"$DEVDECK_ACTION_DIR\"" },
+    { "id": "logs", "title": "Logs", "icon": "text.alignleft", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" logs eui-widget", "follow": true },
+    { "id": "ghostty", "title": "Ghostty", "more": true, "icon": "terminal", "run": "\"$DEVDECK_ACTIONS_ROOT/_tmux/svc.sh\" ghostty eui-widget" }
+  ]
+}
