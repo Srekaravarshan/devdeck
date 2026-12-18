@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The four areas on the rail (⌘1…⌘4). Each owns a set of page ids; ids keep their old prefixes
+/// The five areas on the rail (⌘1…⌘5). Each owns a set of page ids; ids keep their old prefixes
 /// (`__overview`, `hatch:*`, `desk:*`) so stored filters, snapshots and links keep working.
 enum SidebarRail: String, CaseIterable, Identifiable {
-    case services, work, hatch, helpers
+    case services, work, hatch, helpers, logs
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .work: "Work"
         case .hatch: "Hatch"
         case .helpers: "Helpers"
+        case .logs: "Logs"
         }
     }
 
@@ -29,6 +30,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .work: "arrow.triangle.branch"
         case .hatch: "shippingbox"
         case .helpers: "wrench.and.screwdriver"
+        case .logs: "list.bullet.clipboard"
         }
     }
 
@@ -39,6 +41,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .work: AreaNav.plate
         case .hatch: HatchNav.squad
         case .helpers: HelperNav.colour
+        case .logs: HelperNav.log
         }
     }
 
@@ -48,6 +51,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
     /// The area a page belongs to.
     static func of(_ id: String?) -> SidebarRail {
         guard let id else { return .services }
+        if id == HelperNav.log || id.hasPrefix(HelperNav.taskPrefix) { return .logs }
         if HelperNav.owns(id) { return .helpers }
         // Hatch: the CLI's tools that aren't about one ticket.
         if [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account].contains(id) { return .hatch }
@@ -101,7 +105,7 @@ struct SidebarView: View {
     }
 }
 
-/// ⌘1…⌘4 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
+/// ⌘1…⌘5 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
 private struct AreaShortcuts: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
@@ -142,6 +146,7 @@ private struct AreaList: View {
                 case .work: workRows
                 case .hatch: hatchRows
                 case .helpers: helperRows
+                case .logs: logRows
                 }
             }
             .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 8)
@@ -153,9 +158,12 @@ private struct AreaList: View {
     // MARK: Helpers
 
     @ViewBuilder private var helperRows: some View {
-        SubHeading(title: "Tools", first: true)
         ForEach(HelperNav.pages, id: \.id) { p in AreaRow(id: p.id, title: p.title, icon: p.icon) }
-        SubHeading(title: "Logs")
+    }
+
+    // MARK: Logs
+
+    @ViewBuilder private var logRows: some View {
         AreaRow(id: HelperNav.log, title: "Daily log", icon: "list.bullet.clipboard") {
             let today = LogDay.key(Date())
             count(desk.log.filter { $0.date.map(LogDay.key) == today }.count)
@@ -302,7 +310,8 @@ extension ActionStore {
             + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
-        case .helpers: HelperNav.pages.map(\.id) + [HelperNav.log] + DeskStore.shared.sidebarTasks.map { HelperNav.task($0.id) }
+        case .helpers: HelperNav.pages.map(\.id)
+        case .logs: [HelperNav.log] + DeskStore.shared.sidebarTasks.map { HelperNav.task($0.id) }
         }
     }
 }
@@ -569,6 +578,9 @@ private struct SidebarRailView: View {
             if hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) { return Theme.red }
             return hatch.anyJobRunning ? Theme.orange : nil
         case .helpers: return nil
+        case .logs:
+            let today = LogDay.key(Date())
+            return desk.todos.contains { $0.owner != "claude" && $0.archived != true && !(TaskState(rawValue: $0.status ?? "open")?.isClosed ?? false) && ($0.due ?? "9999") < today } ? Theme.red : nil
         }
     }
 }

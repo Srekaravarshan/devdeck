@@ -463,7 +463,7 @@ Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is
 
 ### Daily log
 
-Helpers › Logs › Daily log and Helpers › Tasks track your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
+Logs › Daily log and Logs › Tasks track your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
 
 - **States:** open, doing, waiting (on whom), blocked (by what), deferred (until a day), done, dropped. A task can carry a commitment date (`due`); overdue ones show red, today's orange.
 - **Log:** every update is an entry in the desk file's `log` array: added, started, progress, note, waiting, blocked, resumed, deferred, commitment moved, done, reopened, dropped. State and commitment changes record before → after. Entries are never edited or removed.
@@ -473,14 +473,15 @@ Helpers › Logs › Daily log and Helpers › Tasks track your own tasks (desk 
 
 ### Sidebar
 
-One sidebar column: a 52 pt icon rail with four areas, and the list of the chosen area's pages.
+One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages.
 
 | Area | Key | Pages |
 |---|---|---|
 | Services | ⌘1 | Overview · checkouts · single services · tools |
 | Work | ⌘2 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
 | Hatch | ⌘3 | Squad lines · Staging · Workspaces · Account |
-| Helpers | ⌘4 | Tools: Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) · Logs: Daily log · Tasks: one row per task, ⋯ menu to log an update or archive |
+| Helpers | ⌘4 | Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) |
+| Logs | ⌘5 | Daily log · Tasks: one row per task, ⋯ menu to log an update or archive (a red dot on the rail when a commitment is overdue) |
 
 Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail has Alerts (Notifications, with a dot for unread) and Jobs (how many are running); those two pages belong to no area, so the sidebar keeps showing the area you were in. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
 
