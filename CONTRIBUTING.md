@@ -16,5 +16,5 @@
 
 - No new dependencies without discussing it first. DevDeck is SwiftPM with no packages.
 - Keep it native macOS: system controls and SF Symbols.
-- The repo is public. Never commit secrets, tokens, personal data or new internal hostnames.
+- The repo is private (it holds copyrighted theme art; don't make it public). Never commit secrets, tokens, personal data or new internal hostnames.
 - Machine-specific paths belong in `actions/views.json` and `actions/svc-*/service.env`. If yours differ, change them on your branch only, or make the path configurable.

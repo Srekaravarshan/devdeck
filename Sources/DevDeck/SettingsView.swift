@@ -12,6 +12,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            ConnectionsSettingsSection()
             Section("Appearance") {
                 LabeledContent("Theme") { Text((Palette(rawValue: palette) ?? .standard).title) }
                 ThemeGrid(selection: $palette)

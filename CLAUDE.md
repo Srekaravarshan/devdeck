@@ -50,7 +50,7 @@ Dev services live in tmux, so quitting DevDeck doesn't stop them; running Hatch 
 - **Hatch:** read commands (`status`, `repos`, `deploy --targets`, `clean --dry-run`, `whoami`, `flock review`) are fine. Never run anything that changes shared state yourself: `start`, `pr --push`, `squad-merge`, `sync`, `deploy`, `instance-on`, `release-merge`, `clean --yes`, `flock start`, `flock recheck` (spends a Flock review), `doc check`. Dry runs that hit shared systems also need the user's go-ahead. `flock review --target … --yes` **retargets PRs** — it is not read-only.
 - **Desk file:** any non-snapshot launch of a build (`make run`, the .app) now syncs into the real `~/.config/devdeck/cutoff-desk.json` unless `DEVDECK_DESK_FILE` points elsewhere; test with `DEVDECK_SYNC_ONCE` and test files.
 - **Secrets:** never print or read `~/.config/devdeck/secrets/aws.env` or `~/.config/surveysparrow/hatch.json` (holds a token). AWS keys must never go on a command line or into DevDeck's env (see `actions/_aws/fetch-keys.sh` and `svc.sh set-env`).
-- The repo is **public**. Don't commit secrets, tokens, personal data, or new internal URLs/hostnames beyond what's already here.
+- The repo is **private** (it holds copyrighted theme art; don't make it public). Still don't commit secrets, tokens, personal data, or new internal URLs/hostnames beyond what's already here.
 
 ## Architecture
 
