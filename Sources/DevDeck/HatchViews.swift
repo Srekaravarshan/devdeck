@@ -1458,6 +1458,10 @@ struct WorkspaceRowModel: Identifiable {
     var idle: Int { ws.idle_days ?? 0 }
     var safeSort: Int { ws.safe == true ? 0 : 1 }
     var status: String { ws.safe == true ? "Safe · all pushed" : (ws.blockers ?? [ws.reason ?? ""]).joined(separator: "; ") }
+    /// Absolute path of each repository checkout in the workspace.
+    var repoPaths: [String] {
+        (ws.repositories ?? []).compactMap(\.path).map { $0.hasPrefix("/") ? $0 : (ws.path as NSString).appendingPathComponent($0) }
+    }
 }
 
 struct HatchWorkspacesView: View {
@@ -1605,6 +1609,20 @@ struct HatchWorkspacesView: View {
             .font(.dsSmall)
         }
         .width(min: 160, ideal: 420)
+        TableColumn("Changes") { r in
+            // One git status pill per repository; click opens its changed files (and discard).
+            HStack(spacing: Space.xs) {
+                ForEach(r.repoPaths, id: \.self) { repo in
+                    HStack(spacing: 3) {
+                        if r.repoPaths.count > 1 {
+                            Text((repo as NSString).lastPathComponent).font(.dsCaption).foregroundStyle(Theme.ink3).lineLimit(1)
+                        }
+                        GitStatusBadge(path: repo)
+                    }
+                }
+            }
+        }
+        .width(min: 120, ideal: 260)
     }
 }
 

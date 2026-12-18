@@ -463,7 +463,7 @@ Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is
 
 ### Sidebar
 
-One sidebar column: a 52 pt icon rail with four areas, and the list of the chosen area's pages.
+One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages.
 
 | Area | Key | Pages |
 |---|---|---|
@@ -471,6 +471,7 @@ One sidebar column: a 52 pt icon rail with four areas, and the list of the chose
 | Services | ⌘2 | Overview · checkouts · single services · tools |
 | Work | ⌘3 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
 | Hatch | ⌘4 | Squad lines · Staging · Workspaces · Account |
+| Helpers | ⌘5 | Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) |
 
 Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail shows how many jobs are running and opens Home › Jobs. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
 
@@ -654,7 +655,7 @@ Brewfile                 tools for a new Mac
 - **Releases**: the Releases sidebar lists Upcoming, Later and Shipped releases; the page shows only the release you pick (opens on the next cutoff).
 - **Bug pool sorting**: click a column header to sort by it. The earlier keys stay as tie-breakers (up to 3), and each sorted header shows its place and direction, e.g. `Effort 1↑`, `Pri 2↑`. Reset in the footer.
 - **Flock**: the ticket page links to the Flock review for each open PR that has one.
-- **Git status**: each service card on a checkout page shows the checkout's state (`clean`, `3 changed`, `↑2`, `↓1`, conflicts). Click it for the full `git status` output. Read-only: it runs `git --no-optional-locks status` every 30 s while visible.
+- **Git status**: each service card on a checkout page shows the checkout's state (`clean`, `3 changed`, `↑2`, `↓1`, conflicts). Click it for the changed files: each with its state (M/A/D/R/?/U) and tags for `package` files (package.json, lockfiles, node_modules), `submodule` and `staged`, plus the raw `git status` text on the Raw tab. Discard throws away one file, the selected files or all of them after a confirmation: tracked files go back to the last commit, new files are deleted, submodules are reset to the recorded commit, and ignored files are never touched. The pill itself only reads: it runs `git --no-optional-locks status` every 30 s while visible. Hatch › Workspaces has the same pill per repository in its Changes column.
 
 ## App icon
 

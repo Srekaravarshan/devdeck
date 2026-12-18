@@ -87,6 +87,7 @@ struct CommandPalette: View {
         let pages: [(String, String, String)] = [
             (AreaNav.today, "Today", "sun.max"), (AreaNav.jobs, "Jobs", "gearshape.2"), (AreaNav.notifications, "Notifications", "bell"),
             (ActionStore.overviewID, "Services overview", "square.grid.2x2"),
+            (HelperNav.colour, "Colour picker & converter", "eyedropper.halffull"),
             (AreaNav.plate, "My plate", "rectangle.split.3x1"), (DeskNav.bugs, "Bug pool", "tray.and.arrow.down"),
             (DeskNav.backlog, "Backlog", "tray.full"), (AreaNav.done, "Done this month", "checkmark.circle"),
             (HatchNav.home, "My work", "tray"), (DeskNav.releases, "Releases", "flag"),

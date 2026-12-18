@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The four areas on the rail (⌘1…⌘4). Each owns a set of page ids; ids keep their old prefixes
+/// The five areas on the rail (⌘1…⌘5). Each owns a set of page ids; ids keep their old prefixes
 /// (`__overview`, `hatch:*`, `desk:*`) so stored filters, snapshots and links keep working.
 enum SidebarRail: String, CaseIterable, Identifiable {
-    case home, services, work, hatch
+    case home, services, work, hatch, helpers
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .services: "Services"
         case .work: "Work"
         case .hatch: "Hatch"
+        case .helpers: "Helpers"
         }
     }
 
@@ -29,6 +30,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .services: "server.rack"
         case .work: "arrow.triangle.branch"
         case .hatch: "shippingbox"
+        case .helpers: "wrench.and.screwdriver"
         }
     }
 
@@ -39,6 +41,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .services: ActionStore.overviewID
         case .work: AreaNav.plate
         case .hatch: HatchNav.squad
+        case .helpers: HelperNav.colour
         }
     }
 
@@ -46,6 +49,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
     static func of(_ id: String?) -> SidebarRail {
         guard let id else { return .services }
         if id.hasPrefix(AreaNav.homePrefix) { return .home }
+        if HelperNav.owns(id) { return .helpers }
         // Hatch: the CLI's tools that aren't about one ticket.
         if [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account].contains(id) { return .hatch }
         // Work holds everything about tickets in one list: bugs and the plate, Hatch tickets, releases and
@@ -91,7 +95,7 @@ struct SidebarView: View {
     }
 }
 
-/// ⌘1…⌘4 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
+/// ⌘1…⌘5 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
 private struct AreaShortcuts: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
@@ -132,6 +136,7 @@ private struct AreaList: View {
                 case .services: serviceRows
                 case .work: workRows
                 case .hatch: hatchRows
+                case .helpers: helperRows
                 }
             }
             .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 8)
@@ -147,6 +152,12 @@ private struct AreaList: View {
         AreaRow(id: AreaNav.today, title: "Today", icon: "sun.max")
         AreaRow(id: AreaNav.jobs, title: "Jobs", icon: "gearshape.2") { count(running) }
         AreaRow(id: AreaNav.notifications, title: "Notifications", icon: "bell") { count(notifier.unread) }
+    }
+
+    // MARK: Helpers
+
+    @ViewBuilder private var helperRows: some View {
+        ForEach(HelperNav.pages, id: \.id) { p in AreaRow(id: p.id, title: p.title, icon: p.icon) }
     }
 
     // MARK: Services
@@ -289,6 +300,7 @@ extension ActionStore {
             + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
+        case .helpers: HelperNav.pages.map(\.id)
         }
     }
 }
@@ -548,7 +560,7 @@ private struct SidebarRailView: View {
         case .hatch:
             if hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) { return Theme.red }
             return hatch.anyJobRunning ? Theme.orange : nil
-        case .home: return nil
+        case .home, .helpers: return nil
         }
     }
 }

@@ -96,6 +96,8 @@ struct MainView: View {
             HatchDetail(id: id)
         } else if let id = store.selectedActionID, id.hasPrefix(DeskNav.prefix) {
             DeskDetail(id: id).id(id)
+        } else if let id = store.selectedActionID, HelperNav.owns(id) {
+            HelperPage(id: id).id(id)
         } else if let id = store.selectedActionID, AreaNav.owns(id) {
             AreaPage(id: id).id(id)
         } else if store.selectedActionID == DebugNav.components {
