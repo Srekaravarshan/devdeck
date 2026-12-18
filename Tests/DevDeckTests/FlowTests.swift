@@ -52,4 +52,11 @@ import Testing
         let g = RepoShort.grouped(prs)
         #expect(g.map(\.0) == ["eui-fe", "AppV1"] && g[0].1.count == 2)
     }
+
+    @Test func kinds() {
+        #expect(FlowKind.of(type: "Bug") == .bugs && FlowKind.of(type: "Defect") == .bugs)
+        #expect(FlowKind.of(type: "Frontend Development") == .dev && FlowKind.of(type: "Task") == .dev)
+        #expect(FlowKind.of(type: "QA Execution") == .other && FlowKind.of(type: nil) == .other)
+        #expect(FlowKind.all.includes("Merge Conflict") && !FlowKind.bugs.includes("Task"))
+    }
 }

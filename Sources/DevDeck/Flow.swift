@@ -69,6 +69,38 @@ enum FlowPhase: String, CaseIterable, Identifiable, Codable {
     ]
 }
 
+/// Ticket kinds for the Flow filter. Bugs = Bug + Defect; Dev work = tasks, stories, FE/BE development, sub-tasks, epics.
+enum FlowKind: String, CaseIterable, Identifiable {
+    case all, bugs, dev, other
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .bugs: "Bugs"
+        case .dev: "Tasks & stories"
+        case .other: "Other"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .all: "square.stack.3d.up"
+        case .bugs: "ladybug"
+        case .dev: "hammer"
+        case .other: "ellipsis.circle"
+        }
+    }
+
+    static func of(type: String?) -> FlowKind {
+        let t = (type ?? "").lowercased()
+        if t.contains("bug") || t.contains("defect") { return .bugs }
+        if t.isEmpty { return .other }
+        if ["task", "story", "sub-task", "subtask", "epic", "improvement", "feature"].contains(t) || t.contains("development") { return .dev }
+        return .other
+    }
+
+    func includes(_ type: String?) -> Bool { self == .all || Self.of(type: type) == self }
+}
+
 /// A manual move: the lane you put the ticket in, and the Jira phase it had then.
 struct FlowMove: Decodable, Hashable {
     var lane: String?
@@ -202,19 +234,23 @@ extension DeskEdit {
 struct FlowView: View {
     @ObservedObject private var desk = DeskStore.shared
     @AppStorage("flow.phase") private var selected = FlowPhase.review.rawValue
+    @AppStorage("flow.kind") private var kindRaw = FlowKind.all.rawValue
     @State private var search = ""
 
     var body: some View {
-        let items = FlowBoard.items(desk.snapshot)
+        let all = FlowBoard.items(desk.snapshot)
+        let kind = FlowKind(rawValue: kindRaw) ?? .all
+        let items = all.filter { kind.includes($0.type) }
         let counts = FlowBoard.counts(items)
         let phase = FlowPhase(rawValue: selected) ?? .review
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         let rows = items.filter { $0.phase == phase }.filter { q.isEmpty || matches($0, q) }
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
+                kindPicker(all, kind: kind)
                 strip(counts, total: items.count, selected: phase)
                 HStack(spacing: Space.s) {
-                    Text("\(rows.count) in \(phase.title)").font(.dsSmall).foregroundStyle(Theme.ink2)
+                    Text("\(rows.count) \(kind == .all ? "" : kind.title.lowercased() + " ")in \(phase.title)").font(.dsSmall).foregroundStyle(Theme.ink2)
                     Spacer()
                     TextField("Search key, title, status or PR", text: $search).textFieldStyle(.roundedBorder).frame(width: 260)
                 }
@@ -229,8 +265,35 @@ struct FlowView: View {
         .background(Theme.pane)
         .navigationTitle("Flow")
         .task { desk.start() }
-        .onAppear { prune(items) }
-        .onChange(of: items.map(\.jiraPhase)) { _, _ in prune(items) }
+        .onAppear { prune(all) }
+        .onChange(of: all.map(\.jiraPhase)) { _, _ in prune(all) }
+    }
+
+    /// All · Bugs · Tasks & stories · Other, each with how many open tickets it holds; the phase counts follow it.
+    private func kindPicker(_ all: [FlowItem], kind: FlowKind) -> some View {
+        HStack(spacing: Space.xs) {
+            ForEach(FlowKind.allCases) { k in
+                let n = all.filter { k.includes($0.type) }.count
+                let on = k == kind
+                Button { kindRaw = k.rawValue } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: k.icon)
+                        Text(k.title)
+                        Text("\(n)").monospacedDigit().foregroundStyle(on ? Theme.ink : Theme.ink3)
+                    }
+                    .font(.dsSmall.weight(on ? .semibold : .regular))
+                    .foregroundStyle(on ? Theme.ink : Theme.ink2)
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(on ? Theme.accent.opacity(0.15) : Color.clear, in: Capsule())
+                    .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.6) : Theme.sep))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(n == 0 && k != .all)
+                .help(k == .bugs ? "Bug and Defect tickets only" : k == .dev ? "Tasks, stories, FE/BE development, sub-tasks, epics" : k == .other ? "Every other type (QA execution, merge conflict…)" : "Every open ticket")
+            }
+            Spacer()
+        }
     }
 
     private func list(_ rows: [FlowItem], phase: FlowPhase, filtered: Bool) -> some View {
