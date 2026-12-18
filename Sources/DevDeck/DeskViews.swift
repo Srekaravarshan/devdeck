@@ -173,6 +173,8 @@ struct DeskTodo: Decodable, Identifiable {
     var deferredTo: String?
     var updatedAt: String?
     var doneAt: String?
+    /// Hidden from the Helpers sidebar; its history stays.
+    var archived: Bool?
 }
 
 struct DeskBacklogItem: Decodable, Identifiable {

@@ -57,4 +57,14 @@ struct DailyLogTests {
         #expect(s.log?.map(\.kind) == ["note", "added"] && s.log?.first?.task == nil)
         #expect(throws: DeskEdit.MissingTask.self) { try DeskEdit.logUpdate(d, LogInput(task: "t-9", kind: .done), now: now) }
     }
+
+    @Test func archiveHidesAndLogs() throws {
+        var d = try DeskEdit.setArchived(base, task: "t-1", true, now: now, id: "l-1")
+        var s = try decode(d)
+        #expect(s.todos?.first?.archived == true && s.log?.last?.kind == "archived" && s.log?.last?.tickets == ["SSE-1"])
+        d = try DeskEdit.setArchived(d, task: "t-1", false, now: now, id: "l-2")
+        s = try decode(d)
+        #expect(s.todos?.first?.archived == nil && s.log?.map(\.kind) == ["archived", "unarchived"])
+        #expect(!String(data: d, encoding: .utf8)!.contains("\"archived\": true"))
+    }
 }

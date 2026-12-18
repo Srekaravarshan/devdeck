@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// Page ids for the Home and Bugs areas (Services, Work and Releases reuse `__overview`, `hatch:*`, `desk:*`).
+/// Page ids for Jobs and Notifications (rail buttons, no area of their own) and the Bugs pages (Services, Work and Releases reuse `__overview`, `hatch:*`, `desk:*`).
 enum AreaNav {
     static let homePrefix = "home:"
     static let bugsPrefix = "bugs:"
-    static let today = "home:today"
-    static let log = "home:log"
     static let jobs = "home:jobs"
     static let notifications = "home:notifications"
     static let plate = "bugs:plate"
@@ -19,191 +17,12 @@ struct AreaPage: View {
 
     var body: some View {
         switch id {
-        case AreaNav.today: TodayView().navigationTitle("Today")
-        case AreaNav.log: DailyLogView().navigationTitle("Daily log")
         case AreaNav.jobs: JobsView().navigationTitle("Jobs")
         case AreaNav.notifications: NotificationsView().navigationTitle("Notifications")
         case AreaNav.plate: MyPlateView().navigationTitle("My plate")
         case AreaNav.done: DoneThisMonthView().navigationTitle("Done this month")
         case _ where id.hasPrefix(AreaNav.itemPrefix): TicketView(key: String(id.dropFirst(AreaNav.itemPrefix.count))).id(id)
         default: EmptyStateView(systemImage: "questionmark.square.dashed", title: "Unknown page", message: id)
-        }
-    }
-}
-
-// MARK: - Today
-
-/// Home · Today: next cutoff, stack health, running jobs and today's todos, from data DevDeck already has.
-private struct TodayView: View {
-    @EnvironmentObject private var store: ActionStore
-    @EnvironmentObject private var hatch: HatchStore
-    @ObservedObject private var desk = DeskStore.shared
-    @ObservedObject private var plate = PlateStore.shared
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
-                if let next = desk.nextCutoff {
-                    let missing = plate.unmerged(in: next.id)
-                    TodayCard(title: "Next cutoff", trailing: {
-                        Button("Open release") { store.selectedActionID = DeskNav.release(next.id) }.buttonStyle(.dsPlain)
-                    }) {
-                        ReleaseHeader(name: next.name ?? next.id, cutoff: next.cutoffDate, ships: next.releaseDate,
-                                      note: missing.isEmpty ? nil : "\(missing.count) plate item\(missing.count == 1 ? "" : "s") not merged yet")
-                    }
-                }
-                plateCard
-                waiting
-                stack
-                jobs
-                todos
-            }
-            .padding(Space.xl)
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(Theme.pane)
-        .task { desk.start() }
-    }
-
-    /// Open plate items, most urgent cutoff first, with a hint when easy wins fit before the cutoff.
-    @ViewBuilder private var plateCard: some View {
-        let pool = Dictionary(desk.pool(triage: plate.triage).map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
-        let cutoff: (PlateEntry) -> Date = { desk.release(of: $0.key)?.cutoffDate ?? .distantFuture }
-        let items = plate.open.sorted { (cutoff($0), $0.key) < (cutoff($1), $1.key) }
-        TodayCard(title: "My plate", trailing: {
-            Button("Open plate") { store.selectedActionID = AreaNav.plate }.buttonStyle(.dsPlain)
-        }) {
-            if items.isEmpty {
-                HStack {
-                    Text("Nothing on your plate.").font(.dsSmall).foregroundStyle(Theme.ink2)
-                    Spacer()
-                    Button("Pick from the pool") { store.selectedActionID = DeskNav.bugs }.buttonStyle(.dsPlain)
-                }
-                .padding(.horizontal, Space.l).frame(height: Metric.rowDense)
-            } else {
-                if let next = desk.nextCutoff, let c = next.cutoffDate {
-                    let easy = desk.pool(triage: plate.triage).filter { ($0.effort == .E) && !plate.isOnPlate($0.key) && $0.fix == .none }.count
-                    if easy > 0 {
-                        Text("\(easy) Easy bug\(easy == 1 ? "" : "s") in the pool and \(ReleaseHeader.countdown(to: c)) to the \(next.name ?? "next") cutoff.")
-                            .font(.dsSmall).foregroundStyle(Theme.ink2).padding(.horizontal, Space.l).padding(.top, Space.s)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                ForEach(Array(items.prefix(8).enumerated()), id: \.element.id) { i, e in
-                    if i > 0 { Divider() }
-                    Button { store.selectedActionID = AreaNav.item(e.key) } label: {
-                        HStack(spacing: Space.s) {
-                            TicketLabel(key: e.key, title: pool[e.key]?.title).copyMenu(e.key)
-                            Spacer()
-                            Text(e.nextStep ?? defaultNext(e)).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1)
-                            if let c = desk.release(of: e.key)?.cutoffDate {
-                                TagPill(text: ReleaseHeader.countdown(to: c), tag: ReleaseHeader.urgency(c))
-                            }
-                            PlateStagePill(stage: e.stage)
-                        }
-                        .padding(.horizontal, Space.l).frame(height: Metric.rowRich).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    /// Tickets whose Hatch status has a blocker: failed deploys, Flock findings, docs gate.
-    @ViewBuilder private var waiting: some View {
-        let blocked = hatch.tickets.compactMap { t -> (String, HatchPipeline.Blocker, String?)? in
-            let p = HatchPipeline(t)
-            guard let b = p.blocker else { return nil }
-            return (t.key, b, p.next)
-        }
-        if !blocked.isEmpty {
-            TodayCard(title: "Waiting on you", trailing: { EmptyView() }) {
-                ForEach(Array(blocked.enumerated()), id: \.element.0) { i, row in
-                    if i > 0 { Divider() }
-                    Button { store.selectedActionID = HatchNav.ticket(row.0) } label: {
-                        HStack(spacing: Space.s) {
-                            StatusGlyph(kind: row.1.kind, size: 9)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(ticketTitle(row.0)).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
-                                Text(verbatim: "\(row.0) · \(row.1.text)").font(.dsCaption).foregroundStyle(Theme.ink3).lineLimit(1).copyMenu(row.0)
-                            }
-                            Spacer()
-                            if let n = row.2 { Text(n).font(.dsSmall).foregroundStyle(Theme.accentInk) }
-                        }
-                        .padding(.horizontal, Space.l).frame(height: Metric.rowRich).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-
-    private var stack: some View {
-        let s = store.serviceSummary
-        let total = store.services.count
-        return TodayCard(title: "Stack", trailing: {
-            Button("Open services") { store.selectedActionID = ActionStore.overviewID }.buttonStyle(.dsPlain)
-        }) {
-            HStack(spacing: Space.s) {
-                StatusGlyph(kind: s.attention > 0 ? .partial : (s.running == total && total > 0 ? .running : .stopped), size: 9)
-                Text("\(s.running) of \(total) running").font(.dsBody).foregroundStyle(Theme.ink)
-                if s.attention > 0 { TagPill(text: "\(s.attention) need attention", tag: .orange, shape: .triangle) }
-                Spacer()
-            }
-            .padding(.horizontal, Space.l).frame(height: Metric.rowRich)
-        }
-    }
-
-    @ViewBuilder private var jobs: some View {
-        let running = hatch.jobs.filter { $0.state.isRunning }
-        if !running.isEmpty {
-            TodayCard(title: "Jobs", trailing: { EmptyView() }) {
-                ForEach(Array(running.enumerated()), id: \.element.id) { i, job in
-                    if i > 0 { Divider() }
-                    JobRow(job: job)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var todos: some View {
-        let mine = desk.todos.filter { ($0.owner ?? "me") == "me" && $0.status != "done" }
-        TodayCard(title: "Todos", trailing: {
-            Button("Open todos") { store.selectedActionID = DeskNav.todos }.buttonStyle(.dsPlain)
-        }) {
-            if mine.isEmpty {
-                Text("Nothing open.").font(.dsSmall).foregroundStyle(Theme.ink2)
-                    .padding(.horizontal, Space.l).frame(height: Metric.rowDense)
-            } else {
-                ForEach(Array(mine.prefix(8).enumerated()), id: \.element.id) { i, t in
-                    if i > 0 { Divider() }
-                    HStack(spacing: Space.s) {
-                        StateGlyph(shape: t.status == "blocked" ? .triangle : (t.status == "doing" ? .ringDot : .ring),
-                                   color: t.status == "blocked" ? Theme.orange : (t.status == "doing" ? Theme.blue : Theme.grey), size: 9)
-                        Text(t.text ?? t.id).font(.dsBody).foregroundStyle(Theme.ink).lineLimit(1)
-                        Spacer()
-                    }
-                    .padding(.horizontal, Space.l).frame(height: Metric.rowDense)
-                }
-            }
-        }
-    }
-}
-
-private struct TodayCard<Trailing: View, Content: View>: View {
-    let title: String
-    @ViewBuilder let trailing: Trailing
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack {
-                Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink2)
-                Spacer()
-                trailing
-            }
-            DSCard { content }
         }
     }
 }

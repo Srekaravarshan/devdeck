@@ -41,7 +41,7 @@ enum TaskState: String, CaseIterable, Identifiable {
 
 /// What an update says. Most kinds also move the task to a state.
 enum LogKind: String, CaseIterable, Identifiable {
-    case added, started, progress, note, waiting, blocked, resumed, deferred, due, done, reopened, dropped
+    case added, started, progress, note, waiting, blocked, resumed, deferred, due, done, reopened, dropped, archived, unarchived
     var id: String { rawValue }
 
     var title: String {
@@ -58,6 +58,8 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .done: "Done"
         case .reopened: "Reopened"
         case .dropped: "Dropped"
+        case .archived: "Archived"
+        case .unarchived: "Unarchived"
         }
     }
 
@@ -71,7 +73,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .done: .done
         case .reopened: .open
         case .dropped: .dropped
-        case .added, .progress, .note, .due: nil
+        case .added, .progress, .note, .due, .archived, .unarchived: nil
         }
     }
 
@@ -84,7 +86,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .deferred: .purple
         case .due: .orange
         case .done: .green
-        case .dropped: .grey
+        case .dropped, .archived, .unarchived: .grey
         }
     }
 
@@ -205,6 +207,24 @@ extension DeskEdit {
         return root.serialized()
     }
 
+    /// Archives a task (hidden from the sidebar, history kept) or brings it back, and logs it.
+    static func setArchived(_ data: Data, task: String, _ on: Bool, now: Date = Date(), id: String = newID("l")) throws -> Data {
+        var root = try DeskJSON.parse(data)
+        var todos = root["todos"]?.arrayValue ?? []
+        guard let i = todos.firstIndex(where: { $0["id"]?.stringValue == task }) else { throw MissingTask(id: task) }
+        todos[i]["archived"] = on ? .bool(true) : nil
+        todos[i]["updatedAt"] = .string(stamp(now))
+        root["todos"] = .array(todos)
+        var entry = DeskJSON.object([("id", .string(id)), ("at", .string(stamp(now))), ("task", .string(task)),
+                                     ("kind", .string(on ? "archived" : "unarchived")), ("by", .string("me"))])
+        if let t = todos[i]["tickets"], case .array(let a) = t, !a.isEmpty { entry["tickets"] = t }
+        var log = root["log"]?.arrayValue ?? []
+        log.append(entry)
+        root["log"] = .array(log)
+        root["exportedAt"] = .string(stamp(now))
+        return root.serialized()
+    }
+
     /// `t-` / `l-` + base36 time + 4 random characters, like the desk skill's ids.
     static func newID(_ prefix: String) -> String {
         let time = String(Int(Date().timeIntervalSince1970 * 1000), radix: 36)
@@ -219,6 +239,7 @@ private extension String {
 
 extension DeskStore {
     @discardableResult func logUpdate(_ input: LogInput) -> Bool { write { try DeskEdit.logUpdate($0, input) } }
+    @discardableResult func setArchived(_ task: String, _ on: Bool) -> Bool { write { try DeskEdit.setArchived($0, task: task, on) } }
     @discardableResult func addTask(text: String, tickets: [String], workId: String?, due: String?) -> Bool {
         write { try DeskEdit.addTask($0, text: text, tickets: tickets, workId: workId, due: due) }
     }
@@ -277,59 +298,119 @@ enum Standup {
     }
 }
 
-// MARK: - Page
+// MARK: - Shared sheets
 
-/// Home · Daily log: the day's updates as a timeline, the tasks you're on by state, and a composer to log
-/// an update (or add a task). Every change goes into the desk file.
+/// The log composer and Add Task sheet, opened from the sidebar's task menus and from the pages. One
+/// `.taskSheets()` (on the sidebar) presents them, so two views never race to show the same sheet.
+@MainActor
+final class TaskUI: ObservableObject {
+    static let shared = TaskUI()
+    @Published var composer: LogInput?
+    @Published var adding = false
+
+    func log(_ task: String?, _ kind: LogKind, day: String? = nil) { composer = LogInput(task: task, kind: kind, day: day) }
+}
+
+private struct TaskSheets: ViewModifier {
+    @ObservedObject private var ui = TaskUI.shared
+    @ObservedObject private var desk = DeskStore.shared
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: Binding(get: { ui.composer.map(ComposerItem.init) }, set: { ui.composer = $0?.input })) { item in
+                LogComposer(input: item.input, tasks: desk.myTasks) { ui.composer = nil }
+            }
+            .sheet(isPresented: $ui.adding) { AddTaskSheet() }
+    }
+}
+
+extension View {
+    func taskSheets() -> some View { modifier(TaskSheets()) }
+}
+
+private struct ComposerItem: Identifiable {
+    var input: LogInput
+    var id: String { (input.task ?? "general") + input.kind.rawValue }
+}
+
+extension DeskStore {
+    /// The user's own tasks (Claude's todos stay on the Todos page).
+    var myTasks: [DeskTodo] { todos.filter { $0.owner != "claude" } }
+
+    /// Sidebar order: doing, waiting, blocked, open, deferred, then closed; overdue commitments first within a state.
+    var sidebarTasks: [DeskTodo] {
+        myTasks.filter { $0.archived != true }.sorted {
+            let a = TaskState(rawValue: $0.status ?? "open")?.order ?? 3, b = TaskState(rawValue: $1.status ?? "open")?.order ?? 3
+            return (a, $0.due ?? "9999", $0.createdAt ?? "") < (b, $1.due ?? "9999", $1.createdAt ?? "")
+        }
+    }
+    var archivedTasks: [DeskTodo] { myTasks.filter { $0.archived == true } }
+}
+
+// MARK: - Daily log page
+
+/// Helpers · Daily log: every update, newest day first, as one timeline. Go to Date jumps to a day.
 struct DailyLogView: View {
     @ObservedObject private var desk = DeskStore.shared
-    @State private var day = Date()
-    @State private var composer: LogInput?
-    @State private var adding = false
+    @ObservedObject private var ui = TaskUI.shared
+    @State private var jumpOpen = false
+    @State private var jumpDay = Date()
+    @State private var target: String?
+    @State private var missed: String?
     @State private var copied = false
 
-    private var myTasks: [DeskTodo] { desk.todos.filter { $0.owner != "claude" } }
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
-                header
-                stateStrip
-                timeline
-                tasks
+        let byDay = Dictionary(grouping: desk.log) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
+        let today = LogDay.key(Date())
+        let days = Array(Set(byDay.keys).union([today])).sorted(by: >)
+        let byID = Dictionary(desk.todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    header(proxy, days: days)
+                    stateStrip
+                    if let missed {
+                        Text(missed).font(.dsSmall).foregroundStyle(Theme.ink2)
+                    }
+                    ForEach(days, id: \.self) { day in
+                        DayTimeline(day: day, entries: (byDay[day] ?? []).sorted { $0.at > $1.at }, tasks: byID, showTask: true,
+                                    highlighted: target == day)
+                            .id(day)
+                    }
+                }
+                .padding(Space.xl)
+                .frame(maxWidth: 980, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(Space.xl)
-            .frame(maxWidth: 980, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.pane)
         .task { desk.start() }
-        .sheet(item: Binding(get: { composer.map(ComposerItem.init) }, set: { composer = $0?.input })) { item in
-            LogComposer(input: item.input, tasks: myTasks) { composer = nil }
-        }
-        .sheet(isPresented: $adding) { AddTaskSheet() }
     }
 
-    // MARK: Header
-
-    private var header: some View {
+    private func header(_ proxy: ScrollViewProxy, days: [String]) -> some View {
         HStack(spacing: Space.s) {
-            Button { day = Calendar.current.date(byAdding: .day, value: -1, to: day) ?? day } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(.borderless).help("Previous day")
-            Text(LogDay.title(day)).font(.dsSection).foregroundStyle(Theme.ink)
-            Text(day.formatted(.dateTime.day().month(.wide).year())).font(.dsSmall).foregroundStyle(Theme.ink2)
-            Button { day = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(.borderless).help("Next day")
-                .disabled(Calendar.current.isDateInToday(day))
-            if !Calendar.current.isDateInToday(day) { Button("Today") { day = Date() }.buttonStyle(.dsPlain) }
+            Text("\(desk.log.count) update\(desk.log.count == 1 ? "" : "s") on \(days.count) day\(days.count == 1 ? "" : "s")")
+                .font(.dsSmall).foregroundStyle(Theme.ink2)
             Spacer()
-            Button { copy(Standup.text(day: day, log: desk.log, todos: myTasks)); copied = true
+            Button("Today") { go(LogDay.key(Date()), days: days, proxy) }.buttonStyle(.dsPlain)
+            Button { jumpOpen = true } label: { Label("Go to Date", systemImage: "calendar") }
+                .buttonStyle(.dsSecondary)
+                .popover(isPresented: $jumpOpen, arrowEdge: .bottom) {
+                    VStack(alignment: .trailing, spacing: Space.s) {
+                        DatePicker("", selection: $jumpDay, in: ...Date(), displayedComponents: .date)
+                            .datePickerStyle(.graphical).labelsHidden()
+                        Button("Go") { jumpOpen = false; go(LogDay.key(jumpDay), days: days, proxy) }
+                            .buttonStyle(.dsPrimary).keyboardShortcut(.defaultAction)
+                    }
+                    .padding(Space.m)
+                }
+            Button { copy(Standup.text(day: Date(), log: desk.log, todos: desk.myTasks)); copied = true
                 Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
             } label: { Label(copied ? "Copied" : "Copy Standup", systemImage: copied ? "checkmark" : "doc.on.doc") }
                 .buttonStyle(.dsSecondary)
-                .help("Copies the day's done items, updates, what you're on and what's blocked, as plain text")
-            Button { adding = true } label: { Label("Add Task", systemImage: "plus") }.buttonStyle(.dsSecondary)
-            Button { composer = LogInput(task: myTasks.first { $0.status == TaskState.doing.rawValue }?.id, kind: .progress) } label: {
+                .help("Today's done items, updates, what you're on and what's blocked, as plain text")
+            Button { ui.adding = true } label: { Label("Add Task", systemImage: "plus") }.buttonStyle(.dsSecondary)
+            Button { ui.log(desk.sidebarTasks.first { $0.status == TaskState.doing.rawValue }?.id, .progress) } label: {
                 Label("Log Update", systemImage: "square.and.pencil")
             }
             .buttonStyle(.dsPrimary)
@@ -337,10 +418,17 @@ struct DailyLogView: View {
         }
     }
 
-    // MARK: State strip
+    /// Scrolls to the day, or the closest earlier day with updates.
+    private func go(_ day: String, days: [String], _ proxy: ScrollViewProxy) {
+        let hit = days.first { $0 <= day } ?? days.last
+        missed = hit == day || hit == nil ? nil : "Nothing logged on \(LogDay.short(day)); showing \(LogDay.short(hit!))."
+        target = hit
+        withAnimation { proxy.scrollTo(hit, anchor: .top) }
+        Task { try? await Task.sleep(for: .seconds(2)); if target == hit { target = nil } }
+    }
 
     private var stateStrip: some View {
-        let open = myTasks.filter { !(TaskState(rawValue: $0.status ?? "open")?.isClosed ?? false) }
+        let open = desk.myTasks.filter { $0.archived != true && !(TaskState(rawValue: $0.status ?? "open")?.isClosed ?? false) }
         let today = LogDay.key(Date())
         let overdue = open.filter { ($0.due ?? "9999") < today }.count
         let dueToday = open.filter { $0.due == today }.count
@@ -356,89 +444,136 @@ struct DailyLogView: View {
             if resurface > 0 { TagPill(text: "\(resurface) deferred until today", tag: .purple, systemImage: "moon") }
         }
     }
+}
 
-    // MARK: Timeline
+/// One day of updates: a heading and a card of entries.
+private struct DayTimeline: View {
+    let day: String
+    let entries: [DeskLogEntry]
+    let tasks: [String: DeskTodo]
+    var showTask: Bool
+    var highlighted = false
 
-    private var timeline: some View {
-        let key = LogDay.key(day)
-        let entries = desk.log.filter { $0.date.map(LogDay.key) == key }.sorted { $0.at > $1.at }
-        let byID = Dictionary(desk.todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return VStack(alignment: .leading, spacing: Space.s) {
-            HStack {
-                Text("Log").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink2)
-                Text("\(entries.count)").font(.dsSmall).foregroundStyle(Theme.ink3)
-                Spacer()
-                Button { composer = LogInput(task: nil, kind: .note) } label: { Label("Add a Note", systemImage: "text.bubble") }
-                    .buttonStyle(.dsPlain)
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.xs) {
+                Text(parseDay(day).map(LogDay.title) ?? day).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(parseDay(day)?.formatted(.dateTime.day().month(.abbreviated).year()) ?? "").font(.dsSmall).foregroundStyle(Theme.ink3)
+                Text("· \(entries.count)").font(.dsSmall).foregroundStyle(Theme.ink3)
             }
             DSCard {
                 if entries.isEmpty {
-                    Text(Calendar.current.isDateInToday(day) ? "Nothing logged yet today. Log an update, or tell Claude what you did." : "Nothing logged on this day.")
-                        .font(.dsSmall).foregroundStyle(Theme.ink2)
+                    Text("Nothing logged yet. Log an update, or tell Claude what you did.").font(.dsSmall).foregroundStyle(Theme.ink2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Space.l).frame(height: Metric.rowRich)
                 } else {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
                         if i > 0 { Divider() }
-                        LogEntryRow(entry: e, task: e.task.flatMap { byID[$0] }, showTask: true)
+                        LogEntryRow(entry: e, task: e.task.flatMap { tasks[$0] }, showTask: showTask)
                     }
                 }
             }
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Theme.accent, lineWidth: highlighted ? 2 : 0))
         }
-    }
-
-    // MARK: Tasks
-
-    private var tasks: some View {
-        let groups = TaskState.allCases.filter { !$0.isClosed }.map { s in (s, myTasks.filter { ($0.status ?? "open") == s.rawValue }) }
-            .filter { !$0.1.isEmpty }
-        let key = LogDay.key(day)
-        let closedToday = myTasks.filter { t in
-            (TaskState(rawValue: t.status ?? "open")?.isClosed ?? false) && (t.doneAt.flatMap(parseISO).map(LogDay.key) == key)
-        }
-        return VStack(alignment: .leading, spacing: Space.l) {
-            ForEach(groups, id: \.0) { state, list in
-                VStack(alignment: .leading, spacing: Space.s) {
-                    HStack(spacing: Space.xs) {
-                        Image(systemName: state.icon).foregroundStyle(state.tag.ink)
-                        Text(state.title).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink2)
-                        Text("\(list.count)").font(.dsSmall).foregroundStyle(Theme.ink3)
-                    }
-                    DSCard {
-                        ForEach(Array(sorted(list).enumerated()), id: \.element.id) { i, t in
-                            if i > 0 { Divider() }
-                            TaskRow(task: t) { kind in composer = LogInput(task: t.id, kind: kind, day: kind == .due ? t.due : nil) }
-                        }
-                    }
-                }
-            }
-            if !closedToday.isEmpty {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Text("Closed \(LogDay.title(day).lowercased())").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.ink2)
-                    DSCard {
-                        ForEach(Array(closedToday.enumerated()), id: \.element.id) { i, t in
-                            if i > 0 { Divider() }
-                            TaskRow(task: t) { kind in composer = LogInput(task: t.id, kind: kind) }
-                        }
-                    }
-                }
-            }
-            if groups.isEmpty && closedToday.isEmpty {
-                EmptyStateView(systemImage: "checklist", title: "No tasks yet",
-                               message: "Add a task here, or tell Claude what you're working on and it will add and log them.")
-            }
-        }
-    }
-
-    /// Overdue first, then by commitment date, then oldest.
-    private func sorted(_ list: [DeskTodo]) -> [DeskTodo] {
-        list.sorted { ($0.due ?? "9999", $0.createdAt ?? "") < ($1.due ?? "9999", $1.createdAt ?? "") }
     }
 }
 
-private struct ComposerItem: Identifiable {
-    var input: LogInput
-    var id: String { (input.task ?? "general") + input.kind.rawValue }
+// MARK: - Task page
+
+/// Helpers · Tasks › one task: its state, commitment and blockers, quick updates, and its whole history.
+struct TaskPageView: View {
+    let id: String
+    @ObservedObject private var desk = DeskStore.shared
+    @ObservedObject private var ui = TaskUI.shared
+
+    var body: some View {
+        if let task = desk.todos.first(where: { $0.id == id }) {
+            let history = desk.history(of: id)
+            let byDay = Dictionary(grouping: history) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    header(task)
+                    if history.isEmpty {
+                        EmptyStateView(systemImage: "clock", title: "No updates yet", message: "Log one, or tell Claude how it's going.")
+                    }
+                    ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
+                        DayTimeline(day: day, entries: (byDay[day] ?? []).sorted { $0.at > $1.at }, tasks: [id: task], showTask: false)
+                    }
+                }
+                .padding(Space.xl)
+                .frame(maxWidth: 980, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Theme.pane)
+            .navigationTitle(task.text ?? "Task")
+        } else {
+            EmptyStateView(systemImage: "questionmark.square.dashed", title: "Task not found", message: "It may have been removed from the desk file.")
+        }
+    }
+
+    private func header(_ task: DeskTodo) -> some View {
+        let state = TaskState(rawValue: task.status ?? "open") ?? .open
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Text(task.text ?? task.id).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                Spacer()
+                TaskActionsMenu(task: task, style: .button)
+                Button { ui.log(task.id, .progress) } label: { Label("Log Update", systemImage: "square.and.pencil") }
+                    .buttonStyle(.dsPrimary)
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
+            HStack(spacing: Space.xs) {
+                TagPill(text: state.title, tag: state.tag, systemImage: state.icon)
+                if task.archived == true { TagPill(text: "Archived", tag: .grey, systemImage: "archivebox") }
+                if let due = task.due, !state.isClosed { DuePill(day: due) }
+                ForEach(task.tickets ?? [], id: \.self) { TicketChip(key: $0) }
+                if let w = task.waitingOn, state == .waiting { Text("Waiting on \(w)").font(.dsSmall).foregroundStyle(Tag.yellow.ink) }
+                if let b = task.blockedBy, state == .blocked { Text("Blocked by \(b)").font(.dsSmall).foregroundStyle(Tag.red.ink) }
+                if let d = task.deferredTo, state == .deferred { Text("Until \(LogDay.short(d))").font(.dsSmall).foregroundStyle(Tag.purple.ink) }
+                if let c = task.commitment { Text(c).font(.dsSmall).foregroundStyle(Theme.ink2) }
+                Spacer()
+                if let created = task.createdAt.flatMap(parseISO) {
+                    Text("Added \(created.formatted(.dateTime.day().month(.abbreviated)))").font(.dsSmall).foregroundStyle(Theme.ink3)
+                }
+            }
+        }
+    }
+}
+
+/// The ⋯ menu of a task (sidebar row and task page): every update kind, archive, copy.
+struct TaskActionsMenu: View {
+    enum Style { case icon, button }
+    let task: DeskTodo
+    var style: Style = .icon
+    @ObservedObject private var ui = TaskUI.shared
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            if style == .icon { Image(systemName: "ellipsis") } else { Label("Update", systemImage: "ellipsis.circle") }
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Log an update, archive")
+    }
+
+    @ViewBuilder var items: some View {
+        let state = TaskState(rawValue: task.status ?? "open") ?? .open
+        ForEach(LogKind.composer) { k in
+            if k.state == nil || k.state != state {
+                Button(k.title + (k.needsDay || k.needsWho || k == .progress || k == .note ? "…" : "")) {
+                    ui.log(task.id, k, day: k == .due ? task.due : nil)
+                }
+            }
+        }
+        Divider()
+        if task.archived == true {
+            Button("Unarchive") { DeskStore.shared.setArchived(task.id, false) }
+        } else {
+            Button("Archive") { DeskStore.shared.setArchived(task.id, true) }
+        }
+        Button("Copy Text") { copy(task.text ?? "") }
+    }
 }
 
 /// One update in a timeline: time, kind, task, what changed and the note.
@@ -449,8 +584,8 @@ struct LogEntryRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Text(entry.date.map(showTask ? LogDay.time : { $0.formatted(.dateTime.day().month(.abbreviated).hour().minute()) }) ?? "")
-                .font(.dsMonoSmall).foregroundStyle(Theme.ink3).frame(width: showTask ? 64 : 110, alignment: .leading)
+            Text(entry.date.map(LogDay.time) ?? "")
+                .font(.dsMonoSmall).foregroundStyle(Theme.ink3).frame(width: 64, alignment: .leading)
             let k = entry.logKind
             TagPill(text: k?.title ?? entry.kind, tag: k?.tag ?? .grey).frame(width: 96, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
@@ -458,7 +593,7 @@ struct LogEntryRow: View {
                     Text(task?.text ?? (entry.task == nil ? "General" : "Removed task"))
                         .font(.dsBody.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
                 }
-                if let change = change { Text(change).font(.dsSmall).foregroundStyle(Theme.ink2) }
+                if let change { Text(change).font(.dsSmall).foregroundStyle(Theme.ink2) }
                 if let text = entry.text { Text(text).font(.dsBody).foregroundStyle(showTask ? Theme.ink2 : Theme.ink).textSelection(.enabled) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -466,6 +601,8 @@ struct LogEntryRow: View {
             if let by = entry.by, by.hasPrefix("claude") { TagPill(text: "Claude", tag: .orange).help(by) }
         }
         .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { if showTask, let t = entry.task { ActionStore.current?.selectedActionID = HelperNav.task(t) } }
     }
 
     private var change: String? {
@@ -477,91 +614,14 @@ struct LogEntryRow: View {
     }
 }
 
-/// A task in the Daily log: state glyph, text, tickets, commitment and what it waits on, with quick actions.
-private struct TaskRow: View {
-    let task: DeskTodo
-    let log: (LogKind) -> Void
-    @ObservedObject private var desk = DeskStore.shared
-    @State private var showingHistory = false
-
-    var body: some View {
-        let state = TaskState(rawValue: task.status ?? "open") ?? .open
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            TodoStatusGlyph(status: task.status).frame(width: 16)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(task.text ?? task.id).font(.dsBody).foregroundStyle(state.isClosed ? Theme.ink3 : Theme.ink)
-                    .strikethrough(state.isClosed, color: Theme.ink3).lineLimit(3)
-                HStack(spacing: Space.xs) {
-                    if let w = task.waitingOn, state == .waiting { Text("Waiting on \(w)").font(.dsSmall).foregroundStyle(Tag.yellow.ink) }
-                    if let b = task.blockedBy, state == .blocked { Text("Blocked by \(b)").font(.dsSmall).foregroundStyle(Tag.red.ink) }
-                    if let d = task.deferredTo, state == .deferred { Text("Until \(LogDay.short(d))").font(.dsSmall).foregroundStyle(Tag.purple.ink) }
-                    if let c = task.commitment { Text(c).font(.dsSmall).foregroundStyle(Theme.ink2).lineLimit(1) }
-                    if let last = desk.history(of: task.id).last, let d = last.date {
-                        Text("· \(last.logKind?.title ?? last.kind) \(d.formatted(.relative(presentation: .named)))").font(.dsSmall).foregroundStyle(Theme.ink3)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(task.tickets ?? [], id: \.self) { TicketChip(key: $0) }
-            if let due = task.due, !state.isClosed { DuePill(day: due) }
-            Button { showingHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }
-                .buttonStyle(.borderless).foregroundStyle(Theme.ink2).help("History")
-                .popover(isPresented: $showingHistory, arrowEdge: .trailing) { TaskHistory(task: task) }
-            Menu {
-                ForEach(LogKind.composer) { k in
-                    if k.state == nil || k.state != state { Button(k.title + (k.needsDay || k.needsWho || k == .progress || k == .note ? "…" : "")) { log(k) } }
-                }
-            } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Log an update")
-        }
-        .padding(.horizontal, Space.l).padding(.vertical, Space.s)
-        .contentShape(Rectangle())
-        .contextMenu {
-            ForEach(LogKind.composer) { k in Button(k.title) { log(k) } }
-            Divider()
-            Button("Copy Text") { copy(task.text ?? "") }
-        }
-    }
-}
-
 /// Commitment date: red when overdue, orange today, grey later.
-private struct DuePill: View {
+struct DuePill: View {
     let day: String
     var body: some View {
         let today = LogDay.key(Date())
         let tag: Tag = day < today ? .red : (day == today ? .orange : .grey)
         TagPill(text: day == today ? "due today" : "due \(LogDay.short(day))", tag: tag, systemImage: "calendar")
             .help(day < today ? "Overdue: committed for \(day)" : "Committed for \(day)")
-    }
-}
-
-/// Every update of one task, newest first.
-private struct TaskHistory: View {
-    let task: DeskTodo
-    @ObservedObject private var desk = DeskStore.shared
-
-    var body: some View {
-        let h = desk.history(of: task.id).reversed()
-        VStack(alignment: .leading, spacing: 0) {
-            Text(task.text ?? task.id).font(.dsBody.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
-                .padding(Space.m)
-            Divider()
-            if h.isEmpty {
-                Text("No updates logged yet.").font(.dsSmall).foregroundStyle(Theme.ink2).padding(Space.m)
-            } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(h.enumerated()), id: \.element.id) { i, e in
-                            if i > 0 { Divider() }
-                            LogEntryRow(entry: e, task: task, showTask: false)
-                        }
-                    }
-                }
-                .frame(maxHeight: 360)
-            }
-        }
-        .frame(width: 520)
     }
 }
 

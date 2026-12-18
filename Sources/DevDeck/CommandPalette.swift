@@ -85,7 +85,7 @@ struct CommandPalette: View {
     private func all() -> [Item] {
         var out: [Item] = []
         let pages: [(String, String, String)] = [
-            (AreaNav.today, "Today", "sun.max"), (AreaNav.log, "Daily log", "list.bullet.clipboard"), (AreaNav.jobs, "Jobs", "gearshape.2"), (AreaNav.notifications, "Notifications", "bell"),
+            (HelperNav.log, "Daily log", "list.bullet.clipboard"), (AreaNav.jobs, "Jobs", "gearshape.2"), (AreaNav.notifications, "Notifications", "bell"),
             (ActionStore.overviewID, "Services overview", "square.grid.2x2"),
             (HelperNav.colour, "Colour picker & converter", "eyedropper.halffull"),
             (AreaNav.plate, "My plate", "rectangle.split.3x1"), (DeskNav.bugs, "Bug pool", "tray.and.arrow.down"),

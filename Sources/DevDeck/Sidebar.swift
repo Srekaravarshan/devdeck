@@ -1,15 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// The five areas on the rail (⌘1…⌘5). Each owns a set of page ids; ids keep their old prefixes
+/// The four areas on the rail (⌘1…⌘4). Each owns a set of page ids; ids keep their old prefixes
 /// (`__overview`, `hatch:*`, `desk:*`) so stored filters, snapshots and links keep working.
 enum SidebarRail: String, CaseIterable, Identifiable {
-    case home, services, work, hatch, helpers
+    case services, work, hatch, helpers
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .home: "Home"
         case .services: "Services"
         case .work: "Work"
         case .hatch: "Hatch"
@@ -26,7 +25,6 @@ enum SidebarRail: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .home: "house"
         case .services: "server.rack"
         case .work: "arrow.triangle.branch"
         case .hatch: "shippingbox"
@@ -37,7 +35,6 @@ enum SidebarRail: String, CaseIterable, Identifiable {
     /// Page shown the first time the area is opened.
     @MainActor var home: String {
         switch self {
-        case .home: AreaNav.today
         case .services: ActionStore.overviewID
         case .work: AreaNav.plate
         case .hatch: HatchNav.squad
@@ -45,10 +42,12 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Jobs and Notifications: opened from the rail's bottom buttons, in no area.
+    static func floats(_ id: String?) -> Bool { id == AreaNav.jobs || id == AreaNav.notifications }
+
     /// The area a page belongs to.
     static func of(_ id: String?) -> SidebarRail {
         guard let id else { return .services }
-        if id.hasPrefix(AreaNav.homePrefix) { return .home }
         if HelperNav.owns(id) { return .helpers }
         // Hatch: the CLI's tools that aren't about one ticket.
         if [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account].contains(id) { return .hatch }
@@ -67,8 +66,11 @@ struct SidebarView: View {
     /// Last page opened in each area, so switching back returns to it.
     @State private var lastPage: [SidebarRail: String] = [:]
 
+    /// Jobs and Notifications have no area: while one is open, the sidebar keeps the area you came from.
+    @State private var lastRail: SidebarRail = .services
+
     var body: some View {
-        let rail = SidebarRail.of(store.selectedActionID)
+        let rail = SidebarRail.floats(store.selectedActionID) ? lastRail : SidebarRail.of(store.selectedActionID)
         HStack(spacing: 0) {
             SidebarRailView(current: rail) { open($0) }
             Rectangle().fill(Theme.sep).frame(width: 1)
@@ -81,13 +83,17 @@ struct SidebarView: View {
         // No background of its own: MainView gives the sidebar panel its colour.
         .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 320)
         .onChange(of: store.selectedActionID, initial: true) { _, id in
-            if let id { lastPage[SidebarRail.of(id)] = id }
+            if let id, !SidebarRail.floats(id) {
+                lastPage[SidebarRail.of(id)] = id
+                lastRail = SidebarRail.of(id)
+            }
         }
+        .taskSheets()
         .background(AreaShortcuts(open: open))
     }
 
     private func open(_ rail: SidebarRail) {
-        if rail == SidebarRail.of(store.selectedActionID) {
+        if rail == SidebarRail.of(store.selectedActionID), !SidebarRail.floats(store.selectedActionID) {
             store.selectedActionID = rail.home   // clicking the current area again goes to its first page
         } else {
             store.selectedActionID = lastPage[rail] ?? rail.home
@@ -95,7 +101,7 @@ struct SidebarView: View {
     }
 }
 
-/// ⌘1…⌘5 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
+/// ⌘1…⌘4 open the areas, ⌥⌘1…⌥⌘9 the pages in the current area's list.
 private struct AreaShortcuts: View {
     @EnvironmentObject private var store: ActionStore
     @EnvironmentObject private var hatch: HatchStore
@@ -132,7 +138,6 @@ private struct AreaList: View {
                     .font(.system(size: 11, weight: .semibold)).tracking(0.2).foregroundStyle(Theme.ink2)
                     .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 4)
                 switch rail {
-                case .home: homeRows
                 case .services: serviceRows
                 case .work: workRows
                 case .hatch: hatchRows
@@ -145,23 +150,17 @@ private struct AreaList: View {
         .task { desk.start() }
     }
 
-    // MARK: Home
-
-    @ViewBuilder private var homeRows: some View {
-        let running = store.runningJobCount
-        AreaRow(id: AreaNav.today, title: "Today", icon: "sun.max")
-        AreaRow(id: AreaNav.log, title: "Daily log", icon: "list.bullet.clipboard") {
-            let n = desk.todos.filter { $0.owner != "claude" && ($0.status == "blocked" || $0.status == "waiting") }.count
-            count(n)
-        }
-        AreaRow(id: AreaNav.jobs, title: "Jobs", icon: "gearshape.2") { count(running) }
-        AreaRow(id: AreaNav.notifications, title: "Notifications", icon: "bell") { count(notifier.unread) }
-    }
-
     // MARK: Helpers
 
     @ViewBuilder private var helperRows: some View {
+        SubHeading(title: "Tools", first: true)
         ForEach(HelperNav.pages, id: \.id) { p in AreaRow(id: p.id, title: p.title, icon: p.icon) }
+        SubHeading(title: "Logs")
+        AreaRow(id: HelperNav.log, title: "Daily log", icon: "list.bullet.clipboard") {
+            let today = LogDay.key(Date())
+            count(desk.log.filter { $0.date.map(LogDay.key) == today }.count)
+        }
+        TaskRows()
     }
 
     // MARK: Services
@@ -298,13 +297,12 @@ extension ActionStore {
     /// Page ids of an area in list order (for ⌥⌘1…9).
     func pages(in rail: SidebarRail, hatch: HatchStore) -> [String] {
         switch rail {
-        case .home: [AreaNav.today, AreaNav.log, AreaNav.jobs, AreaNav.notifications]
         case .services: [ActionStore.overviewID] + sidebarOrder
         case .work: [AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
             + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
-        case .helpers: HelperNav.pages.map(\.id)
+        case .helpers: HelperNav.pages.map(\.id) + [HelperNav.log] + DeskStore.shared.sidebarTasks.map { HelperNav.task($0.id) }
         }
     }
 }
@@ -523,6 +521,7 @@ struct SidebarFooter: View {
 /// then the running-jobs count at the bottom.
 private struct SidebarRailView: View {
     @EnvironmentObject private var store: ActionStore
+    @ObservedObject private var notifier = Notifier.shared
     @EnvironmentObject private var hatch: HatchStore
     @ObservedObject private var desk = DeskStore.shared
     let current: SidebarRail
@@ -537,9 +536,14 @@ private struct SidebarRailView: View {
                 .help("DevDeck")
                 .accessibilityLabel("DevDeck")
             ForEach(SidebarRail.allCases) { r in
-                RailButton(title: r.title, icon: r.icon, selected: r == current, badge: badge(r), help: "\(r.title) (⌘\(index(r)))") { select(r) }
+                RailButton(title: r.title, icon: r.icon, selected: r == current && !SidebarRail.floats(store.selectedActionID), badge: badge(r), help: "\(r.title) (⌘\(index(r)))") { select(r) }
             }
             Spacer()
+            RailButton(title: "Alerts", icon: notifier.unread > 0 ? "bell.badge" : "bell",
+                       selected: store.selectedActionID == AreaNav.notifications, badge: notifier.unread > 0 ? Theme.orange : nil,
+                       help: notifier.unread > 0 ? "Notifications (\(notifier.unread) unread)" : "Notifications", height: 40) {
+                store.selectedActionID = AreaNav.notifications
+            }
             let jobs = store.runningJobCount
             RailButton(title: jobs == 0 ? "Jobs" : plural(jobs, "job"), icon: jobs > 0 ? "gearshape.2.fill" : "gearshape.2",
                        selected: store.selectedActionID == AreaNav.jobs, badge: nil, help: "Jobs", height: 40) {
@@ -564,7 +568,7 @@ private struct SidebarRailView: View {
         case .hatch:
             if hatch.credentials.contains(where: { $0.error != nil && $0.id != "argocd" }) { return Theme.red }
             return hatch.anyJobRunning ? Theme.orange : nil
-        case .home, .helpers: return nil
+        case .helpers: return nil
         }
     }
 }
@@ -602,5 +606,62 @@ private struct RailButton: View {
         .help(help)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Helpers › Tasks: one row per task of yours (state icon, title), each with a ⋯ menu to log an update or
+/// archive it; archived ones fold away at the bottom.
+private struct TaskRows: View {
+    @ObservedObject private var desk = DeskStore.shared
+    @ObservedObject private var ui = TaskUI.shared
+    @AppStorage("sidebar.showArchivedTasks") private var showArchived = false
+
+    var body: some View {
+        HStack(alignment: .bottom) {
+            SubHeading(title: "Tasks")
+            Spacer()
+            Button { ui.adding = true } label: { Image(systemName: "plus") }
+                .buttonStyle(.borderless).foregroundStyle(Theme.ink2).help("Add a task")
+                .padding(.trailing, 8).padding(.bottom, 3)
+        }
+        let tasks = desk.sidebarTasks
+        if tasks.isEmpty {
+            Text("No tasks. Add one, or tell Claude what you're working on.").font(.dsCaption).foregroundStyle(Theme.ink3)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+        }
+        ForEach(tasks) { t in row(t) }
+        let archived = desk.archivedTasks
+        if !archived.isEmpty {
+            Button { showArchived.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: showArchived ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Text("Archived · \(archived.count)").font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(Theme.ink3).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showArchived { ForEach(archived) { t in row(t) } }
+        }
+    }
+
+    private func row(_ t: DeskTodo) -> some View {
+        let state = TaskState(rawValue: t.status ?? "open") ?? .open
+        let today = LogDay.key(Date())
+        var help = state.title
+        if let w = t.waitingOn, state == .waiting { help += " · waiting on \(w)" }
+        if let b = t.blockedBy, state == .blocked { help += " · blocked by \(b)" }
+        if let d = t.due { help += " · due \(d)" }
+        return AreaRow(id: HelperNav.task(t.id), title: t.text ?? t.id, icon: state.icon) {
+            HStack(spacing: 2) {
+                if let due = t.due, !state.isClosed, due <= today {
+                    Circle().fill(due < today ? Theme.red : Theme.orange).frame(width: 6, height: 6)
+                        .help(due < today ? "Overdue" : "Due today")
+                }
+                TaskActionsMenu(task: t)
+            }
+        }
+        .opacity(t.archived == true || state.isClosed ? 0.6 : 1)
+        .help(help)
     }
 }

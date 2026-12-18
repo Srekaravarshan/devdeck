@@ -6,6 +6,9 @@ import SwiftUI
 enum HelperNav {
     static let prefix = "helpers:"
     static let colour = "helpers:colour"
+    static let log = "helpers:log"
+    static let taskPrefix = "helpers:task:"
+    static func task(_ id: String) -> String { taskPrefix + id }
 
     /// Pages in list order: (id, title, SF Symbol).
     static let pages: [(id: String, title: String, icon: String)] = [
@@ -21,6 +24,8 @@ struct HelperPage: View {
     var body: some View {
         switch id {
         case HelperNav.colour: ColourHelperView().navigationTitle("Colour")
+        case HelperNav.log: DailyLogView().navigationTitle("Daily log")
+        case _ where id.hasPrefix(HelperNav.taskPrefix): TaskPageView(id: String(id.dropFirst(HelperNav.taskPrefix.count)))
         default: EmptyStateView(systemImage: "questionmark.square.dashed", title: "Unknown helper", message: id)
         }
     }

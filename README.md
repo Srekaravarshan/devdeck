@@ -463,26 +463,26 @@ Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is
 
 ### Daily log
 
-Home › Daily log tracks your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
+Helpers › Logs › Daily log and Helpers › Tasks track your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
 
 - **States:** open, doing, waiting (on whom), blocked (by what), deferred (until a day), done, dropped. A task can carry a commitment date (`due`); overdue ones show red, today's orange.
 - **Log:** every update is an entry in the desk file's `log` array: added, started, progress, note, waiting, blocked, resumed, deferred, commitment moved, done, reopened, dropped. State and commitment changes record before → after. Entries are never edited or removed.
-- **Page:** step through days, see that day's timeline, the tasks grouped by state (with each one's history), log an update (⇧⌘L) or add a task. Copy Standup puts the day's summary on the clipboard.
+- **Daily log:** every update as one timeline, newest day first; Go to Date jumps to a day (or the closest earlier one with updates). Log Update (⇧⌘L), Add Task, and Copy Standup (today's summary as plain text).
+- **Tasks:** each task is a sidebar row (state icon; a red or orange dot when overdue or due today) whose page shows its state, commitment, tickets and whole history. The ⋯ menu logs an update or archives the task; archived tasks fold under "Archived" and keep their history.
 - **From Claude:** tell a session with the desk skill what you're doing, what's blocked or moved, and it adds the tasks and log entries (schema in `claude/skills/cutoff-desk/SKILL.md` › Daily log).
 
 ### Sidebar
 
-One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages.
+One sidebar column: a 52 pt icon rail with four areas, and the list of the chosen area's pages.
 
 | Area | Key | Pages |
 |---|---|---|
-| Home | ⌘1 | Today (next cutoff, stack, jobs, your todos) · Daily log · Jobs · Notifications |
-| Services | ⌘2 | Overview · checkouts · single services · tools |
-| Work | ⌘3 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
-| Hatch | ⌘4 | Squad lines · Staging · Workspaces · Account |
-| Helpers | ⌘5 | Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) |
+| Services | ⌘1 | Overview · checkouts · single services · tools |
+| Work | ⌘2 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
+| Hatch | ⌘3 | Squad lines · Staging · Workspaces · Account |
+| Helpers | ⌘4 | Tools: Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) · Logs: Daily log · Tasks: one row per task, ⋯ menu to log an update or archive |
 
-Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail shows how many jobs are running and opens Home › Jobs. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
+Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail has Alerts (Notifications, with a dot for unread) and Jobs (how many are running); those two pages belong to no area, so the sidebar keeps showing the area you were in. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
 
 ### Hatch section
 
@@ -529,10 +529,10 @@ Every ticket goes through the same ten steps. The ticket page shows them with a 
 9. **Release merge**: the release managers merge the release PR. DevDeck only shows it.
 10. **Shipped**: the release date has passed with the ticket merged in.
 
-### Home
+### Jobs and notifications
 
-- **Today**: next cutoff (and how many plate items in it aren't merged yet), your plate by cutoff, tickets waiting on you (Flock findings, failed deploys, docs gate), stack health, jobs, your todos.
-- **Notifications**: jobs that finished or failed, and a warning 3 h before a cutoff while plate items in that release aren't merged yet. Both can be turned off here or in Settings.
+- **Jobs** (bottom of the rail): every Hatch job and running service command of this session.
+- **Notifications** (Alerts, bottom of the rail): jobs that finished or failed, and a warning 3 h before a cutoff while plate items in that release aren't merged yet. Both can be turned off here or in Settings.
 - **⌘K** finds any page, ticket, release or service, and runs service commands by name (commands that ask first open their page instead).
 
 ### Desk section
@@ -637,7 +637,7 @@ Sources/DevDeck/
   Components.swift       Shared v2 components (tags, pipeline strip, filter bar, cards, confirm sheet…)
   ComponentsGallery.swift Hidden debug:components page showing them all
   DeskViews.swift        Desk pages (releases, work, todos, backlog) from ~/.config/devdeck/cutoff-desk.json
-  AreaPages.swift        Home pages (Today, Jobs), job strip, ⌘R page refresh
+  AreaPages.swift        Jobs, Notifications and Bugs pages, job strip, ⌘R page refresh
   PlateStore.swift       plate.json (local workflow per ticket), stage signals, following the desk, the bug pool
   DeskWriter.swift       format-preserving edits of cutoff-desk.json (release moves, testing fields)
   DeskMerge.swift        what a sync may change in cutoff-desk.json (Jira, GitHub, manual releases)
@@ -647,7 +647,8 @@ Sources/DevDeck/
   PlateItemView.swift    one plate item and its sheets (Start working, release, drop/block, comment draft)
   ReleasePage.swift      per-release page
   CommandPalette.swift   ⌘K
-  Notifier.swift         notifications + Home › Notifications
+  DailyLog.swift         task states, commitments, the append-only task log, Daily log and task pages
+  Notifier.swift         notifications + the Notifications page
   SettingsView.swift     Settings window
 actions/                 one folder per action; _tmux/svc.sh and _aws/fetch-keys.sh are shared helpers
 scripts/build-app.sh     .app bundling
