@@ -84,4 +84,14 @@ struct DailyLogTests {
         let root = try DeskJSON.parse(out)
         #expect(root["log"]?.arrayValue?.last?["source"]?.stringValue == "https://acme.slack.com/archives/C1/p1")
     }
+
+    @Test func decisionKinds() throws {
+        #expect(LogKind.decision.group == .changes && LogKind.due.group == .commitments && LogKind.blocked.group == .status)
+        #expect(LogKind.design.needsText && !LogKind.done.needsText && LogKind.decision.state == nil)
+        let data = Data(#"{"todos":[{"id":"t-1","owner":"me","status":"doing"}]}"#.utf8)
+        let out = try DeskEdit.logUpdate(data, LogInput(task: "t-1", kind: .decision, text: "Amal: keep 5-point only"))
+        let root = try DeskJSON.parse(out)
+        #expect(root["todos"]?.arrayValue?.first?["status"]?.stringValue == "doing")
+        #expect(root["log"]?.arrayValue?.last?["kind"]?.stringValue == "decision")
+    }
 }
