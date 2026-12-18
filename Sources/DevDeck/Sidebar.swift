@@ -41,7 +41,8 @@ enum SidebarRail: String, CaseIterable, Identifiable {
         case .work: AreaNav.plate
         case .hatch: HatchNav.squad
         case .helpers: HelperNav.colour
-        case .logs: HelperNav.log
+        // The Daily log row is hidden for now: land on the first task (the log stays in ⌘K).
+        case .logs: DeskStore.shared.sidebarTasks.first.map { HelperNav.task($0.id) } ?? HelperNav.log
         }
     }
 
@@ -163,10 +164,7 @@ private struct AreaList: View {
     // MARK: Logs
 
     @ViewBuilder private var logRows: some View {
-        AreaRow(id: HelperNav.log, title: "Daily log", icon: "list.bullet.clipboard") {
-            let today = LogDay.key(Date())
-            count(desk.log.filter { $0.date.map(LogDay.key) == today }.count)
-        }
+        // Daily log row hidden for now; the page is still in the command palette (⌘K › Daily log).
         TaskRows()
     }
 
@@ -310,7 +308,7 @@ extension ActionStore {
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]
         case .helpers: HelperNav.pages.map(\.id)
-        case .logs: [HelperNav.log] + DeskStore.shared.sidebarTasks.map { HelperNav.task($0.id) }
+        case .logs: DeskStore.shared.sidebarTasks.map { HelperNav.task($0.id) }
         }
     }
 }

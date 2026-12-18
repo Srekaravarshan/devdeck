@@ -413,10 +413,16 @@ struct DailyLogView: View {
     @AppStorage("logs.hiddenGroups") private var hiddenRaw = ""
 
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
-    private func shown(_ e: DeskLogEntry) -> Bool { !hidden.contains((e.logKind?.group ?? .status).rawValue) }
+    /// Archive / unarchive entries and anything about an archived task stay out of the timeline (the task page keeps them).
+    private func shown(_ e: DeskLogEntry, archived: Set<String>) -> Bool {
+        if e.logKind == .archived || e.logKind == .unarchived { return false }
+        if let t = e.task, archived.contains(t) { return false }
+        return !hidden.contains((e.logKind?.group ?? .status).rawValue)
+    }
 
     var body: some View {
-        let byDay = Dictionary(grouping: desk.log.filter(shown)) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
+        let archived = Set(desk.todos.filter { $0.archived == true }.map(\.id))
+        let byDay = Dictionary(grouping: desk.log.filter { shown($0, archived: archived) }) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
         let today = LogDay.key(Date())
         let days = Array(Set(byDay.keys).union([today])).sorted(by: >)
         let byID = Dictionary(desk.todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -464,7 +470,8 @@ struct DailyLogView: View {
 
     private func header(_ proxy: ScrollViewProxy, days: [String]) -> some View {
         HStack(spacing: Space.s) {
-            Text("\(desk.log.count) update\(desk.log.count == 1 ? "" : "s") on \(days.count) day\(days.count == 1 ? "" : "s")")
+            let n = { let a = Set(desk.todos.filter { $0.archived == true }.map(\.id)); return desk.log.filter { shown($0, archived: a) }.count }()
+            Text("\(n) update\(n == 1 ? "" : "s") on \(days.count) day\(days.count == 1 ? "" : "s")")
                 .font(.dsSmall).foregroundStyle(Theme.ink2)
             Spacer()
             showMenu
