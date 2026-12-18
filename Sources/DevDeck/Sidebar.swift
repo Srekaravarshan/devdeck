@@ -150,6 +150,10 @@ private struct AreaList: View {
     @ViewBuilder private var homeRows: some View {
         let running = store.runningJobCount
         AreaRow(id: AreaNav.today, title: "Today", icon: "sun.max")
+        AreaRow(id: AreaNav.log, title: "Daily log", icon: "list.bullet.clipboard") {
+            let n = desk.todos.filter { $0.owner != "claude" && ($0.status == "blocked" || $0.status == "waiting") }.count
+            count(n)
+        }
         AreaRow(id: AreaNav.jobs, title: "Jobs", icon: "gearshape.2") { count(running) }
         AreaRow(id: AreaNav.notifications, title: "Notifications", icon: "bell") { count(notifier.unread) }
     }
@@ -294,7 +298,7 @@ extension ActionStore {
     /// Page ids of an area in list order (for ⌥⌘1…9).
     func pages(in rail: SidebarRail, hatch: HatchStore) -> [String] {
         switch rail {
-        case .home: [AreaNav.today, AreaNav.jobs, AreaNav.notifications]
+        case .home: [AreaNav.today, AreaNav.log, AreaNav.jobs, AreaNav.notifications]
         case .services: [ActionStore.overviewID] + sidebarOrder
         case .work: [AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
             + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]

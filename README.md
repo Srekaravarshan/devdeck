@@ -461,13 +461,22 @@ In Ghostty: `tmux attach -t ss`, then `Ctrl-b w` to pick a window, `Ctrl-b n` / 
 
 Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is `actions/_tmux/svc.sh`, and you can also use it from a terminal.
 
+### Daily log
+
+Home › Daily log tracks your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
+
+- **States:** open, doing, waiting (on whom), blocked (by what), deferred (until a day), done, dropped. A task can carry a commitment date (`due`); overdue ones show red, today's orange.
+- **Log:** every update is an entry in the desk file's `log` array: added, started, progress, note, waiting, blocked, resumed, deferred, commitment moved, done, reopened, dropped. State and commitment changes record before → after. Entries are never edited or removed.
+- **Page:** step through days, see that day's timeline, the tasks grouped by state (with each one's history), log an update (⇧⌘L) or add a task. Copy Standup puts the day's summary on the clipboard.
+- **From Claude:** tell a session with the desk skill what you're doing, what's blocked or moved, and it adds the tasks and log entries (schema in `claude/skills/cutoff-desk/SKILL.md` › Daily log).
+
 ### Sidebar
 
 One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages.
 
 | Area | Key | Pages |
 |---|---|---|
-| Home | ⌘1 | Today (next cutoff, stack, jobs, your todos) · Jobs · Notifications |
+| Home | ⌘1 | Today (next cutoff, stack, jobs, your todos) · Daily log · Jobs · Notifications |
 | Services | ⌘2 | Overview · checkouts · single services · tools |
 | Work | ⌘3 | Bugs & plate (My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
 | Hatch | ⌘4 | Squad lines · Staging · Workspaces · Account |

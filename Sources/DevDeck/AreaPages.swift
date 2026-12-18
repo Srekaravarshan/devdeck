@@ -5,6 +5,7 @@ enum AreaNav {
     static let homePrefix = "home:"
     static let bugsPrefix = "bugs:"
     static let today = "home:today"
+    static let log = "home:log"
     static let jobs = "home:jobs"
     static let notifications = "home:notifications"
     static let plate = "bugs:plate"
@@ -19,6 +20,7 @@ struct AreaPage: View {
     var body: some View {
         switch id {
         case AreaNav.today: TodayView().navigationTitle("Today")
+        case AreaNav.log: DailyLogView().navigationTitle("Daily log")
         case AreaNav.jobs: JobsView().navigationTitle("Jobs")
         case AreaNav.notifications: NotificationsView().navigationTitle("Notifications")
         case AreaNav.plate: MyPlateView().navigationTitle("My plate")

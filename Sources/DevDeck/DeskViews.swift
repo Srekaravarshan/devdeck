@@ -67,6 +67,8 @@ struct DeskSnapshot: Decodable {
     var markDefs: [DeskMarkDef]?
     /// Ticket key → ids of the marks on it.
     var marks: [String: [String]]?
+    /// Task history: every status, commitment and progress update, oldest first (DailyLog.swift).
+    var log: [DeskLogEntry]?
 }
 
 struct DeskPR: Decodable, Hashable {
@@ -161,6 +163,16 @@ struct DeskTodo: Decodable, Identifiable {
     var tickets: [String]?
     var createdAt: String?
     var result: String?
+    /// Commitment: the day it's promised for (YYYY-MM-DD), and to whom / what exactly (optional).
+    var due: String?
+    var commitment: String?
+    /// Who or what it waits on (status waiting) or is blocked by (status blocked).
+    var waitingOn: String?
+    var blockedBy: String?
+    /// Status deferred: the day to pick it up again (YYYY-MM-DD).
+    var deferredTo: String?
+    var updatedAt: String?
+    var doneAt: String?
 }
 
 struct DeskBacklogItem: Decodable, Identifiable {
@@ -254,6 +266,7 @@ final class DeskStore: ObservableObject {
     var work: [DeskWork] { snapshot?.work ?? [] }
     var collections: [DeskWork] { work.filter { $0.isCollection && $0.status != "done" } }
     var todos: [DeskTodo] { snapshot?.todos ?? [] }
+    var log: [DeskLogEntry] { snapshot?.log ?? [] }
     var backlog: [DeskBacklogItem] { snapshot?.backlog ?? [] }
     var testing: [String: DeskTest] { snapshot?.testing ?? [:] }
     var markDefs: [DeskMarkDef] { snapshot?.markDefs ?? [] }
@@ -1043,7 +1056,7 @@ struct TodoRowModel: Identifiable {
     let workTitle: String
     var id: String { todo.id }
     var text: String { todo.text ?? "" }
-    var statusSort: Int { ["doing": 0, "blocked": 1, "open": 2, "done": 3][todo.status ?? "open"] ?? 2 }
+    var statusSort: Int { TaskState(rawValue: todo.status ?? "open")?.order ?? 2 }
     var owner: String { todo.owner == "claude" ? "Claude" : "Me" }
     var ticketsText: String { (todo.tickets ?? []).joined(separator: " ") }
     var created: String { todo.createdAt ?? "" }
@@ -1051,13 +1064,13 @@ struct TodoRowModel: Identifiable {
 
 struct DeskTodosView: View {
     @ObservedObject private var desk = DeskStore.shared
-    @AppStorage("deskFilters.todos") private var stored = "{\"status\":[\"blocked\",\"doing\",\"open\"]}"
+    @AppStorage("deskFilters.todos") private var stored = "{\"status\":[\"blocked\",\"doing\",\"open\",\"waiting\",\"deferred\"]}"
     @State private var selection = Set<String>()
 
     private var dims: [FilterDim<DeskTodo>] {
         let work = Dictionary(uniqueKeysWithValues: desk.work.map { ($0.id, $0.title ?? $0.id) })
         return [
-            FilterDim(id: "status", title: "Status", icon: "circle.dashed", value: { $0.status ?? "open" }, order: ["doing", "blocked", "open", "done"], label: { $0.capitalized }),
+            FilterDim(id: "status", title: "Status", icon: "circle.dashed", value: { $0.status ?? "open" }, order: TaskState.allCases.map(\.rawValue), label: { $0.capitalized }),
             FilterDim(id: "owner", title: "Owner", icon: "person", value: { $0.owner ?? "me" }, order: ["me", "claude"], label: { $0 == "me" ? "Me" : "Claude" }),
             FilterDim(id: "work", title: "Work item", icon: "square.stack.3d.up", value: { $0.workId ?? "none" }, label: { work[$0] ?? "No work item" }),
         ]
@@ -1136,15 +1149,11 @@ private struct TodoRow: View {
     }
 }
 
-private struct TodoStatusGlyph: View {
+struct TodoStatusGlyph: View {
     let status: String?
     var body: some View {
-        switch status {
-        case "done": Image(systemName: "checkmark.circle.fill").foregroundStyle(Tag.green.ink).help("Done")
-        case "doing": Image(systemName: "circle.lefthalf.filled").foregroundStyle(Tag.blue.ink).help("Doing")
-        case "blocked": Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tag.red.ink).help("Blocked")
-        default: Image(systemName: "circle").foregroundStyle(Theme.ink3).help("Open")
-        }
+        let s = TaskState(rawValue: status ?? "open") ?? .open
+        Image(systemName: s.icon).foregroundStyle(s == .open || s == .dropped ? Theme.ink3 : s.tag.ink).help(s.title)
     }
 }
 
