@@ -50,7 +50,7 @@ Every field is optional.
  "todos": [{"id": "t-…", "text": "", "owner": "me|claude", "status": "open|doing|waiting|blocked|deferred|done|dropped", "workId": "w-…|null", "tickets": ["KEY"],
    "claimedBy": "", "claimedAt": "ISO", "result": "", "createdBy": "claude:<session>", "createdAt": "ISO", "updatedAt": "ISO", "doneAt": "ISO",
    "due": "YYYY-MM-DD", "commitment": "", "waitingOn": "", "blockedBy": "", "deferredTo": "YYYY-MM-DD"}],
- "log": [{"id": "l-…", "at": "ISO", "task": "t-…|null", "tickets": ["KEY"], "kind": "added|started|progress|note|waiting|blocked|resumed|deferred|due|done|reopened|dropped", "text": "", "from": "", "to": "", "who": "", "by": "me|claude:<session>"}],
+ "log": [{"id": "l-…", "at": "ISO", "task": "t-…|null", "tickets": ["KEY"], "kind": "added|started|progress|note|waiting|blocked|resumed|deferred|due|done|reopened|dropped", "text": "", "from": "", "to": "", "who": "", "source": "Slack/Jira/Figma URL | in person", "by": "me|claude:<session>"}],
  "backlog": [{"key": "", "title": "", "jiraStatus": "", "priority": "", "type": "", "updated": "YYYY-MM-DD", "url": "", "labels": [], "fixVersions": [], "prs": []}],
  "testing": {"KEY": {"area": "", "effort": "E|EM|M|MH|H", "setup": "", "fix": "ok|part|none", "fixNote": ""}}}
 ```
@@ -79,12 +79,14 @@ Every field is optional.
 
 ## Daily log (tasks, their state and history)
 
-The user's tasks are `todos` with `owner: "me"`. Each keeps its current state on the record and its history in the top-level `log` array; DevDeck's Home › Daily log shows the day's entries, the tasks by state, and copies a standup.
+The user's tasks are `todos` with `owner: "me"`. Each keeps its current state on the record and its history in the top-level `log` array; DevDeck's Logs area (⌘5) › Daily log shows the day's entries, the tasks by state, and copies a standup.
 
 - Task fields: `status` = `open | doing | waiting | blocked | deferred | done | dropped`; `due` (YYYY-MM-DD, what the user committed to); `commitment` (optional: to whom / what exactly); `waitingOn` (status waiting); `blockedBy` (status blocked); `deferredTo` (YYYY-MM-DD, status deferred); `updatedAt`, `doneAt` (ISO UTC).
-- Log entry: `{"id": "l-…", "at": "ISO UTC", "task": "t-…|null", "tickets": ["KEY"], "kind": "added|started|progress|note|waiting|blocked|resumed|deferred|due|done|reopened|dropped", "text": "", "from": "", "to": "", "who": "", "by": "me|claude:<session>"}`. `task: null` is a general note for the day.
+- Log entry: `{"id": "l-…", "at": "ISO UTC", "task": "t-…|null", "tickets": ["KEY"], "kind": "added|started|progress|note|waiting|blocked|resumed|deferred|due|done|reopened|dropped", "text": "", "from": "", "to": "", "who": "", "source": "Slack/Jira/Figma URL | in person", "by": "me|claude:<session>"}`. `task: null` is a general note for the day.
 - Kind → task change: started/resumed → `doing` (clear `waitingOn`/`blockedBy`); waiting → `waiting` + `waitingOn`; blocked → `blocked` + `blockedBy`; deferred → `deferred` + `deferredTo`; done → `done` + `doneAt`; reopened → `open`; dropped → `dropped`; due → `due` changes; progress/note/added change nothing but `updatedAt`.
 - Every state change records `from` and `to` (old and new status). Every commitment change (`kind: "due"`) records the old and new date, and `text` says why it moved. Copy the task's `tickets` onto the entry.
 - **When the user tells you what they're working on** ("I'm on X", "X is blocked on Y", "pushed X to Monday", "finished X", "waiting on QA for X", "told Amal I'd ship X by Friday"): match each to an existing open task (by text or ticket key) or add a new one (`status: "open"`, `owner: "me"`, plus an `added` entry), then append one entry per change and update the task. Log what they said, in their words, short. Ask only when a task is ambiguous; a missing date for "defer"/"commit" is ambiguous.
+- **Keep tasks current, unasked.** Whenever something important happens to one of the user's active tasks (a date or commitment moves, the design or scope changes, a decision is made, it gets blocked / unblocked, a review or QA result lands, handed over, dropped), log it on that task the moment you learn it, in any session, even when the user didn't say "log it". Update the task fields too (`due`, `status`, `waitingOn`, …). Routine progress (a commit, a test run) is not important; don't log it.
+- **Where it came from.** Set `source` on the entry: a Slack link the user pasted → the permalink (read the thread with the Slack connector first and log what it actually says: who decided what, the new date or design); a Jira / Figma / PR link → that URL; told in person or on a call → `"in person"` and put the person in `who` (ask who only if they didn't say). `text` stays short, in plain words: what changed, old → new, why.
 - Entries are never edited or removed; a correction is a new entry. Write the file the usual way (re-read first, keep every other field, `.tmp` + rename, `exportedAt` = now).
 - "Daily log" / "what did I do today" / "standup": summarise the day's `log` entries and the open tasks by state (doing, waiting with on whom, blocked with by what, deferred until, overdue commitments).
