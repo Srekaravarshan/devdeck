@@ -192,6 +192,7 @@ private struct AreaList: View {
     // MARK: Bugs
 
     @ViewBuilder private var bugRows: some View {
+        AreaRow(id: DeskNav.flow, title: "Flow", icon: "chart.bar.doc.horizontal") { count(FlowBoard.items(desk.snapshot).count) }
         AreaRow(id: AreaNav.plate, title: "My plate", icon: "rectangle.split.3x1") { count(plate.open.count) }
         AreaRow(id: DeskNav.bugs, title: "Bug pool", icon: "tray.and.arrow.down") { count(desk.pool(triage: plate.triage).count) }
         AreaRow(id: DeskNav.backlog, title: "Backlog", icon: "tray.full") { count(desk.backlog.count) }
@@ -303,7 +304,7 @@ extension ActionStore {
     func pages(in rail: SidebarRail, hatch: HatchStore) -> [String] {
         switch rail {
         case .services: [ActionStore.overviewID] + sidebarOrder
-        case .work: [AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
+        case .work: [DeskNav.flow, AreaNav.plate, DeskNav.bugs, DeskNav.backlog, AreaNav.done]
             + DeskStore.shared.collections.map { DeskNav.collection($0.id) } + [HatchNav.home]
             + DeskStore.shared.upcomingReleases.prefix(3).map { DeskNav.release($0.id) } + [DeskNav.work, DeskNav.todos]
         case .hatch: [HatchNav.squad, HatchNav.staging, HatchNav.workspaces, HatchNav.account]

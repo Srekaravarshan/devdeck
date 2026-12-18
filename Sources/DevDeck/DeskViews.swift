@@ -17,6 +17,7 @@ enum DeskNav {
     static let todos = "desk:todos"
     static let backlog = "desk:backlog"
     static let bugs = "desk:bugs"
+    static let flow = "desk:flow"
 }
 
 /// Detail pane for a `desk:` selection.
@@ -44,6 +45,7 @@ struct DeskDetail: View {
         case DeskNav.todos: DeskTodosView()
         case DeskNav.backlog: DeskBacklogView()
         case DeskNav.bugs: BugPoolView().navigationTitle("Bug pool")
+        case DeskNav.flow: FlowView()
         case _ where id.hasPrefix(DeskNav.collectionPrefix): CollectionPageView(id: String(id.dropFirst(DeskNav.collectionPrefix.count)))
         case _ where id.hasPrefix(DeskNav.releasePrefix): ReleasePageView(id: String(id.dropFirst(DeskNav.releasePrefix.count)))
         default:
@@ -69,6 +71,8 @@ struct DeskSnapshot: Decodable {
     var marks: [String: [String]]?
     /// Task history: every status, commitment and progress update, oldest first (DailyLog.swift).
     var log: [DeskLogEntry]?
+    /// Flow board: tickets moved to a phase by hand (Flow.swift).
+    var flow: [String: FlowMove]?
 }
 
 struct DeskPR: Decodable, Hashable {

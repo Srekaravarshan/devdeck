@@ -89,7 +89,7 @@ struct CommandPalette: View {
             (ActionStore.overviewID, "Services overview", "square.grid.2x2"),
             (HelperNav.colour, "Colour picker & converter", "eyedropper.halffull"),
             (AreaNav.plate, "My plate", "rectangle.split.3x1"), (DeskNav.bugs, "Bug pool", "tray.and.arrow.down"),
-            (DeskNav.backlog, "Backlog", "tray.full"), (AreaNav.done, "Done this month", "checkmark.circle"),
+            (DeskNav.flow, "Flow (tickets by phase)", "chart.bar.doc.horizontal"), (DeskNav.backlog, "Backlog", "tray.full"), (AreaNav.done, "Done this month", "checkmark.circle"),
             (HatchNav.home, "My work", "tray"), (DeskNav.releases, "Releases", "flag"),
             (DeskNav.work, "Work items", "square.stack.3d.up"), (DeskNav.todos, "Todos", "checklist"),
         ]
