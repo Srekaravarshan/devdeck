@@ -482,7 +482,7 @@ One sidebar column: a 52 pt icon rail with five areas, and the list of the chose
 | Services | ⌘1 | Overview · checkouts · single services · tools |
 | Work | ⌘2 | Bugs & plate (Flow · My plate · Bug pool · Backlog · Done this month · items on your plate) · Tickets (My work; open a ticket from there) · Releases (upcoming · All releases) · Desk (Work items · Todos) |
 | Hatch | ⌘3 | Squad lines · Staging · Workspaces · Account |
-| Helpers | ⌘4 | Setup & connections (check and connect GitHub, Hatch, Jira, Flock, AWS, Docker, Claude) · Colour |
+| Helpers | ⌘4 | Setup & connections (check and connect GitHub, Hatch, Jira, Flock, AWS, Docker, Claude) · Colour (picker, screen eyedropper, HEX ⇄ RGB ⇄ HSL ⇄ SwiftUI, WCAG contrast, recent colours) |
 | Logs | ⌘5 | Daily log · Tasks: one row per task, ⋯ menu to log an update or archive (a red dot on the rail when a commitment is overdue) |
 
 Bugs and tickets share the Work area, so opening a ticket from the plate, the pool or My work never swaps the sidebar. The list scrolls when it's taller than the window. Each area remembers its last page; clicking the current area again goes to its first page. A dot on an area means something there needs a look. The bottom of the rail has Alerts (Notifications, with a dot for unread) and Jobs (how many are running); those two pages belong to no area, so the sidebar keeps showing the area you were in. A strip along the bottom of every page has one tab per running job; click it to see the log. Login-shell loading shows as a banner at the top of the page.
