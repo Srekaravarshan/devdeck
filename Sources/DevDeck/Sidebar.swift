@@ -62,7 +62,7 @@ enum SidebarRail: String, CaseIterable, Identifiable {
     }
 }
 
-/// One sidebar column (248 pt, as today): the 52 pt icon rail, then the list of the chosen area's pages.
+/// One sidebar column (248 pt by default; drag the gap beside it to resize): the 52 pt icon rail, then the list of the chosen area's pages.
 /// Rows are plain buttons on a solid background rather than a List, so nothing moves the selection
 /// by itself and debug snapshots can draw it.
 struct SidebarView: View {
@@ -85,7 +85,6 @@ struct SidebarView: View {
                 .frame(maxWidth: .infinity)
         }
         // No background of its own: MainView gives the sidebar panel its colour.
-        .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 320)
         .onChange(of: store.selectedActionID, initial: true) { _, id in
             if let id, !SidebarRail.floats(id) {
                 lastPage[SidebarRail.of(id)] = id

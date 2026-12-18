@@ -8,6 +8,8 @@ struct MainView: View {
     @ObservedObject private var art = ArtSettings.shared
     @AppStorage(Palette.key) private var paletteName = Palette.standard.rawValue
     @State private var palette = ProcessInfo.processInfo.environment["DEVDECK_SNAPSHOT_PALETTE"] != nil
+    /// Sidebar panel width, dragged from the gap beside it (double-click the gap resets it).
+    @AppStorage("layout.sidebarWidth") private var sidebarWidth: Double = MainView.defaultSidebar
 
     var body: some View {
         layout
@@ -53,12 +55,13 @@ struct MainView: View {
         let photo = ThemeArt.photoActive
         ZStack {
                 PhotoBackdrop().ignoresSafeArea()
-                HStack(spacing: Self.gap) {
+                HStack(spacing: 0) {
                     SidebarView()
-                        .frame(width: 248)
+                        .frame(width: CGFloat(sidebarWidth))
                         .background(photo ? Theme.sideSolid.opacity(ThemeArt.panelTint(art.current.image)) : Theme.side)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous).strokeBorder(Theme.sep))
+                    PanelResizeHandle(width: $sidebarWidth, gap: Self.gap, range: Self.sidebarRange, reset: Self.defaultSidebar)
                     detailColumn
                         .background(photo ? Theme.pageSolid.opacity(ThemeArt.panelTint(art.current.image)) : Theme.page)
                         .clipShape(RoundedRectangle(cornerRadius: Self.panelRadius, style: .continuous))
@@ -69,6 +72,8 @@ struct MainView: View {
     }
 
     private static let gap: CGFloat = 10, panelRadius: CGFloat = 12
+    static let defaultSidebar: Double = 248
+    private static let sidebarRange: ClosedRange<Double> = 200...520
 
     // Plain stacking, not safe-area insets: a table's scroll view recomputes its content insets whenever a
     // safe-area inset is re-applied (every status probe redraws this view), which moved the rows up and down.
@@ -322,5 +327,56 @@ extension View {
             .overlay {
                 if disabled { Color.clear.contentShape(Rectangle()).help(text) }
             }
+    }
+}
+
+
+/// The gap between two panels, as a VS Code–style sash: hover shows a bar and the resize cursor, drag
+/// changes the left panel's width (kept between `range`), double-click puts it back to `reset`.
+struct PanelResizeHandle: View {
+    @Binding var width: Double
+    let gap: CGFloat
+    let range: ClosedRange<Double>
+    let reset: Double
+    @State private var hover = false
+    @State private var start: Double?
+    @State private var pushed = false
+
+    /// One push per pop, whatever order hover and drag end in.
+    private func cursor(_ on: Bool) {
+        if on, !pushed { NSCursor.resizeLeftRight.push(); pushed = true }
+        if !on, pushed { NSCursor.pop(); pushed = false }
+    }
+
+    var body: some View {
+        let active = hover || start != nil
+        ZStack {
+            Color.clear
+            Capsule()
+                .fill(start != nil ? Theme.accent : Theme.ink3)
+                .frame(width: 3, height: start != nil ? 64 : 40)
+                .opacity(active ? 1 : 0)
+                .animation(.easeOut(duration: 0.12), value: active)
+        }
+        .frame(width: gap)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { h in
+            hover = h
+            cursor(h || start != nil)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { v in
+                    if start == nil { start = width }
+                    width = min(max((start ?? width) + v.translation.width, range.lowerBound), range.upperBound)
+                }
+                .onEnded { _ in
+                    start = nil
+                    cursor(hover)
+                }
+        )
+        .onTapGesture(count: 2) { withAnimation(.easeOut(duration: 0.15)) { width = reset } }
+        .help("Drag to resize the sidebar · double-click to reset")
     }
 }

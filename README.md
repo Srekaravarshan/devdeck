@@ -473,7 +473,7 @@ Logs › Daily log and Logs › Tasks track your own tasks (desk todos with `own
 
 ### Sidebar
 
-One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages.
+One sidebar column: a 52 pt icon rail with five areas, and the list of the chosen area's pages. Drag the gap between the sidebar and the page to resize the sidebar (200–520 pt; a bar shows on hover, double-click resets to 248 pt). The width is remembered.
 
 | Area | Key | Pages |
 |---|---|---|
