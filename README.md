@@ -466,7 +466,7 @@ Optional settings: `SVC_SESSION` (default `ss`) and `SVC_LOG_DIR`. The helper is
 Logs › Daily log and Logs › Tasks track your own tasks (desk todos with `owner: "me"`) and what happened to them, day by day.
 
 - **States:** open, doing, waiting (on whom), blocked (by what), deferred (until a day), done, dropped. A task can carry a commitment date (`due`); overdue ones show red, today's orange.
-- **Log:** every update is an entry in the desk file's `log` array: added, started, progress, note, waiting, blocked, resumed, deferred, commitment moved, done, reopened, dropped. State and commitment changes record before → after. Entries are never edited or removed.
+- **Log:** every update is an entry in the desk file's `log` array: added, started, progress, note, waiting, blocked, resumed, deferred, commitment moved, done, reopened, dropped. State and commitment changes record before → after. Entries are never edited or removed. An entry can carry a `source`: a Slack, Jira, Figma or PR link (shown as a clickable chip under the note) or "in person" (shown with who said it).
 - **Daily log:** every update as one timeline, newest day first; Go to Date jumps to a day (or the closest earlier one with updates). Log Update (⇧⌘L), Add Task, and Copy Standup (today's summary as plain text).
 - **Tasks:** each task is a sidebar row (state icon; a red or orange dot when overdue or due today) whose page shows its state, commitment, tickets and whole history. The ⋯ menu logs an update or archives the task; archived tasks fold under "Archived" and keep their history.
 - **From Claude:** tell a session with the desk skill what you're doing, what's blocked or moved, and it adds the tasks and log entries (schema in `claude/skills/cutoff-desk/SKILL.md` › Daily log).

@@ -67,4 +67,21 @@ struct DailyLogTests {
         #expect(s.todos?.first?.archived == nil && s.log?.map(\.kind) == ["archived", "unarchived"])
         #expect(!String(data: d, encoding: .utf8)!.contains("\"archived\": true"))
     }
+
+    @Test func sourceLabels() {
+        #expect(LogSource(raw: "https://acme.slack.com/archives/C1/p123", who: nil, kind: "due").label == "Slack")
+        #expect(LogSource(raw: "https://x.atlassian.net/browse/SSE-1", who: nil, kind: "note").label == "Jira SSE-1")
+        #expect(LogSource(raw: "https://github.com/o/repo/pull/12", who: nil, kind: "note").label == "repo #12")
+        let p = LogSource(raw: "in person", who: "Amal", kind: "due")
+        #expect(p.label == "In person · Amal" && p.url == nil)
+    }
+
+    @Test func sourceIsLogged() throws {
+        let data = Data(#"{"todos":[{"id":"t-1","owner":"me","status":"doing"}]}"#.utf8)
+        var input = LogInput(task: "t-1", kind: .note, text: "design changed")
+        input.source = " https://acme.slack.com/archives/C1/p1 "
+        let out = try DeskEdit.logUpdate(data, input)
+        let root = try DeskJSON.parse(out)
+        #expect(root["log"]?.arrayValue?.last?["source"]?.stringValue == "https://acme.slack.com/archives/C1/p1")
+    }
 }

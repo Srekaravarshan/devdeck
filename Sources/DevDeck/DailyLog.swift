@@ -109,6 +109,10 @@ struct DeskLogEntry: Decodable, Identifiable, Hashable {
     /// For state and commitment changes: the value before and after (status names or YYYY-MM-DD).
     var from: String?
     var to: String?
+    /// Waiting on / blocked by, or who told the user (in person).
+    var who: String?
+    /// Where the update came from: a Slack / Jira / Figma / PR link, or "in person".
+    var source: String?
     /// "me" or "claude:<session>".
     var by: String?
 
@@ -125,6 +129,8 @@ struct LogInput {
     var day: String?
     /// Waiting on / blocked by.
     var who: String?
+    /// A Slack / Jira / Figma / PR link, or "in person".
+    var source: String?
     var by = "me"
 }
 
@@ -175,6 +181,7 @@ extension DeskEdit {
             todos[i] = t
             root["todos"] = .array(todos)
         }
+        if let src = input.source?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty { entry["source"] = .string(src) }
         entry["by"] = .string(input.by)
         var log = root["log"]?.arrayValue ?? []
         log.append(entry)
@@ -595,6 +602,7 @@ struct LogEntryRow: View {
                 }
                 if let change { Text(change).font(.dsSmall).foregroundStyle(Theme.ink2) }
                 if let text = entry.text { Text(text).font(.dsBody).foregroundStyle(showTask ? Theme.ink2 : Theme.ink).textSelection(.enabled) }
+                if let src = LogSource(entry) { LogSourceView(source: src) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(entry.tickets ?? [], id: \.self) { TicketChip(key: $0) }
@@ -611,6 +619,52 @@ struct LogEntryRow: View {
             return "Commitment " + (entry.from.map { LogDay.short($0) + " → " } ?? "set to ") + (entry.to.map(LogDay.short) ?? "none")
         }
         return [entry.from, entry.to].compactMap { $0 }.joined(separator: " → ")
+    }
+}
+
+/// Where a log entry came from, for display: a link (Slack, Jira, Figma, GitHub, other) or told in person.
+struct LogSource: Equatable {
+    let label: String
+    let icon: String
+    let url: URL?
+
+    init?(_ e: DeskLogEntry) {
+        guard let raw = e.source?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        self.init(raw: raw, who: e.who, kind: e.kind)
+    }
+
+    init(raw: String, who: String?, kind: String) {
+        let person = (kind == LogKind.waiting.rawValue || kind == LogKind.blocked.rawValue) ? nil : who
+        if let u = URL(string: raw), let scheme = u.scheme, scheme.hasPrefix("http"), let host = u.host?.lowercased() {
+            url = u
+            if host.hasSuffix("slack.com") { label = "Slack"; icon = "bubble.left.and.bubble.right" }
+            else if host.hasSuffix("atlassian.net") {
+                label = u.path.split(separator: "/").last.map { "Jira " + $0 } ?? "Jira"; icon = "ticket"
+            } else if host.hasSuffix("figma.com") { label = "Figma"; icon = "paintpalette" }
+            else if host.hasSuffix("github.com") {
+                let parts = u.path.split(separator: "/")
+                label = parts.count >= 4 && parts[2] == "pull" ? "\(parts[1]) #\(parts[3])" : "GitHub"; icon = "arrow.triangle.pull"
+            } else { label = host; icon = "link" }
+        } else {
+            url = nil
+            let inPerson = raw.lowercased().contains("person") || raw.lowercased().contains("call")
+            label = inPerson ? (person.map { "In person · \($0)" } ?? raw.prefix(1).uppercased() + raw.dropFirst())
+                             : raw
+            icon = inPerson ? "person.2" : "text.quote"
+        }
+    }
+}
+
+struct LogSourceView: View {
+    let source: LogSource
+    var body: some View {
+        let content = Label(source.label, systemImage: source.icon).font(.dsSmall).lineLimit(1)
+        if let url = source.url {
+            Link(destination: url) { content.foregroundStyle(Theme.accent) }
+                .help(url.absoluteString)
+        } else {
+            content.foregroundStyle(Theme.ink3)
+        }
     }
 }
 
@@ -656,6 +710,8 @@ private struct LogComposer: View {
                     DatePicker(input.kind == .due ? "Committed for" : "Pick up on", selection: $dayValue, displayedComponents: .date)
                 }
                 TextField("Note", text: $input.text, prompt: Text(placeholder), axis: .vertical).lineLimit(3...6)
+                TextField("Source", text: Binding(get: { input.source ?? "" }, set: { input.source = $0 }),
+                          prompt: Text("Slack / Jira / Figma link, or \"in person\""))
             }
             .formStyle(.grouped)
         }
