@@ -41,15 +41,19 @@ enum TaskState: String, CaseIterable, Identifiable {
 
 /// What an update says. Most kinds also move the task to a state.
 enum LogKind: String, CaseIterable, Identifiable {
-    case added, started, progress, note, waiting, blocked, resumed, deferred, due, done, reopened, dropped, archived, unarchived
+    case added, started, progress, note, decision, design, scope, review, waiting, blocked, resumed, deferred, due, done, reopened, dropped, archived, unarchived
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .added: "Added"
         case .started: "Started"
-        case .progress: "Progress"
+        case .progress: "Status update"
         case .note: "Note"
+        case .decision: "Decision"
+        case .design: "Design change"
+        case .scope: "Scope change"
+        case .review: "Review / QA"
         case .waiting: "Waiting"
         case .blocked: "Blocked"
         case .resumed: "Resumed"
@@ -73,7 +77,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .done: .done
         case .reopened: .open
         case .dropped: .dropped
-        case .added, .progress, .note, .due, .archived, .unarchived: nil
+        case .added, .progress, .note, .decision, .design, .scope, .review, .due, .archived, .unarchived: nil
         }
     }
 
@@ -87,6 +91,47 @@ enum LogKind: String, CaseIterable, Identifiable {
         case .due: .orange
         case .done: .green
         case .dropped, .archived, .unarchived: .grey
+        case .decision: .pink
+        case .design, .scope: .purple
+        case .review: .green
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .added: "plus"
+        case .started, .resumed: "play.fill"
+        case .progress: "arrow.up.forward"
+        case .note: "text.alignleft"
+        case .decision: "checkmark.seal"
+        case .design: "paintbrush.pointed"
+        case .scope: "arrow.left.and.right.square"
+        case .review: "eye"
+        case .waiting: "hourglass"
+        case .blocked: "xmark.octagon"
+        case .deferred: "moon.zzz"
+        case .due: "calendar"
+        case .done: "checkmark.circle.fill"
+        case .reopened: "arrow.uturn.backward"
+        case .dropped: "trash"
+        case .archived, .unarchived: "archivebox"
+        }
+    }
+
+    /// Kinds that carry a written note and need one.
+    var needsText: Bool { [.progress, .note, .decision, .design, .scope, .review].contains(self) }
+
+    /// Groups for the Daily log's Show filter.
+    enum Group: String, CaseIterable, Identifiable {
+        case status = "Status changes", changes = "Decisions & changes", commitments = "Commitments", updates = "Updates & notes"
+        var id: String { rawValue }
+    }
+    var group: Group {
+        switch self {
+        case .decision, .design, .scope, .review: .changes
+        case .due, .deferred: .commitments
+        case .progress, .note: .updates
+        default: .status
         }
     }
 
@@ -95,7 +140,7 @@ enum LogKind: String, CaseIterable, Identifiable {
     /// Asks who or what: waiting on, blocked by.
     var needsWho: Bool { self == .waiting || self == .blocked }
     /// Kinds offered in the composer (added is implicit).
-    static let composer: [LogKind] = [.progress, .note, .started, .waiting, .blocked, .resumed, .deferred, .due, .done, .reopened, .dropped]
+    static let composer: [LogKind] = [.progress, .note, .decision, .design, .scope, .review, .started, .waiting, .blocked, .resumed, .deferred, .due, .done, .reopened, .dropped]
 }
 
 struct DeskLogEntry: Decodable, Identifiable, Hashable {
@@ -365,9 +410,13 @@ struct DailyLogView: View {
     @State private var target: String?
     @State private var missed: String?
     @State private var copied = false
+    @AppStorage("logs.hiddenGroups") private var hiddenRaw = ""
+
+    private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
+    private func shown(_ e: DeskLogEntry) -> Bool { !hidden.contains((e.logKind?.group ?? .status).rawValue) }
 
     var body: some View {
-        let byDay = Dictionary(grouping: desk.log) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
+        let byDay = Dictionary(grouping: desk.log.filter(shown)) { $0.date.map(LogDay.key) ?? String($0.at.prefix(10)) }
         let today = LogDay.key(Date())
         let days = Array(Set(byDay.keys).union([today])).sorted(by: >)
         let byID = Dictionary(desk.todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -394,11 +443,31 @@ struct DailyLogView: View {
         .task { desk.start() }
     }
 
+    /// Which kinds of entries the timeline shows, by group (status changes, decisions, commitments, notes).
+    private var showMenu: some View {
+        Menu {
+            ForEach(LogKind.Group.allCases) { g in
+                Toggle(g.rawValue, isOn: Binding(get: { !hidden.contains(g.rawValue) }, set: { on in
+                    var h = hidden; if on { h.remove(g.rawValue) } else { h.insert(g.rawValue) }
+                    hiddenRaw = h.sorted().joined(separator: ",")
+                }))
+            }
+            Divider()
+            Button("Show All") { hiddenRaw = "" }
+        } label: {
+            Label(hidden.isEmpty ? "Show: All" : "Show: \(LogKind.Group.allCases.count - hidden.count) of \(LogKind.Group.allCases.count)",
+                  systemImage: "line.3.horizontal.decrease.circle")
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help("Filter the timeline by kind of update")
+    }
+
     private func header(_ proxy: ScrollViewProxy, days: [String]) -> some View {
         HStack(spacing: Space.s) {
             Text("\(desk.log.count) update\(desk.log.count == 1 ? "" : "s") on \(days.count) day\(days.count == 1 ? "" : "s")")
                 .font(.dsSmall).foregroundStyle(Theme.ink2)
             Spacer()
+            showMenu
             Button("Today") { go(LogDay.key(Date()), days: days, proxy) }.buttonStyle(.dsPlain)
             Button { jumpOpen = true } label: { Label("Go to Date", systemImage: "calendar") }
                 .buttonStyle(.dsSecondary)
@@ -568,7 +637,7 @@ struct TaskActionsMenu: View {
         let state = TaskState(rawValue: task.status ?? "open") ?? .open
         ForEach(LogKind.composer) { k in
             if k.state == nil || k.state != state {
-                Button(k.title + (k.needsDay || k.needsWho || k == .progress || k == .note ? "…" : "")) {
+                Button(k.title + (k.needsDay || k.needsWho || k.needsText ? "…" : "")) {
                     ui.log(task.id, k, day: k == .due ? task.due : nil)
                 }
             }
@@ -594,7 +663,7 @@ struct LogEntryRow: View {
             Text(entry.date.map(LogDay.time) ?? "")
                 .font(.dsMonoSmall).foregroundStyle(Theme.ink3).frame(width: 64, alignment: .leading)
             let k = entry.logKind
-            TagPill(text: k?.title ?? entry.kind, tag: k?.tag ?? .grey).frame(width: 96, alignment: .leading)
+            TagPill(text: k?.title ?? entry.kind, tag: k?.tag ?? .grey, systemImage: k?.icon).frame(width: 128, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 if showTask {
                     Text(task?.text ?? (entry.task == nil ? "General" : "Removed task"))
@@ -726,6 +795,10 @@ private struct LogComposer: View {
     private var placeholder: String {
         switch input.kind {
         case .progress: "What moved"
+        case .decision: "What was decided, by whom"
+        case .design: "What changed in the design: old → new"
+        case .scope: "What's in or out now"
+        case .review: "Review / QA result, what's left"
         case .due: "Why it moved, who you told"
         case .deferred: "Why it waits"
         case .done: "Result: PR, link, what's left"
@@ -734,7 +807,7 @@ private struct LogComposer: View {
     }
 
     private var valid: Bool {
-        if input.kind == .progress || input.kind == .note { return !input.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        if input.kind.needsText { return !input.text.trimmingCharacters(in: .whitespaces).isEmpty }
         return true
     }
 
